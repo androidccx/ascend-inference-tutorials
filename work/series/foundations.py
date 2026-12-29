@@ -4,6 +4,7 @@ from html import escape
 import re
 
 from .films import films
+from .flows import flow
 from .foundation_films import extras
 
 references = {
@@ -264,6 +265,7 @@ def foundation_section(group, short, path, case_url, steps, player, index):
 <div class="base-tools"><small>基础原理　{1+i:02} / {len(entries):02}</small><a href="#basics">收起 · 换一个原理 ↑</a></div>
 <h3 id="{topic_id}-title" tabindex="-1">{t.title}</h3>
 <p>{escape(t.why)}</p>
+{flow(t.scene)}
 {player(t.scene)}
 <p class="takeaway"><b>看完再想一步</b>　{escape(t.effect)}</p>
 {extension(t.scene)}
@@ -271,7 +273,7 @@ def foundation_section(group, short, path, case_url, steps, player, index):
 <div class="base-tools"><a href="#basics">↑ 原理目录</a>{following}</div></section>""")
     return f"""<section id="basics">
 <div class="base-tools"><h3>先看基础原理</h3><a href="#first-read">跳到初读讲义 ↓</a></div>
-<p>从 01 顺着读，或直接点一个概念。每段动画分四步，可以暂停、单看一步或拖动回放。数字用来演示原理。</p>
+<p>从 01 顺着读，或直接点一个概念。先顺着箭头看流程，再对照下方动画。每段动画分四步，可以暂停、单看一步或拖动回放。数字用来演示原理。</p>
 <div class="base-menu">{''.join(choices)}</div>
 {''.join(panels)}</section>"""
 

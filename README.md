@@ -11,6 +11,8 @@
 
 ## 第一次学，从哪里开始
 
+七个方向的 50 个基础原理都配有箭头流程。23 个系列的 109 讲和合同案例的 7 步也可以从第一段原理接着看流程。试试 [MegaGate 如何选出 6 位专家](https://androidccx.github.io/ascend-inference-tutorials/deepseek-v41-moe.html#megagate)，把 256 行改为 1 行，再切换 EPLB，分别观察打分表的大小和专家所在的卡。
+
 从首页进入 **01 请求入门**，先点「先看基础原理」里的[预填充与解码](https://androidccx.github.io/ascend-inference-tutorials/directory-start.html#base-home)。七个方向共有 50 个原理入口，每项都能播放四步动画。点片段可以单看一步，拖动进度条就能回看。原理目录复用讲义中的 39 段动画，另有 11 段新动画。
 
 可以顺着一个问题往下学。比如[专家怎样挑出来](https://androidccx.github.io/ascend-inference-tutorials/directory-model.html#base-selectpath)，接着看[两张卡如何交换数据](https://androidccx.github.io/ascend-inference-tutorials/directory-parallel.html#base-alltoall)和[结果如何回到原来的行](https://androidccx.github.io/ascend-inference-tutorials/directory-parallel.html#base-dpslots)。想了解投机解码，可以先看[猜错一格为什么丢掉后续草稿](https://androidccx.github.io/ascend-inference-tutorials/directory-model.html#base-dspark)，再看[随机采样如何校正概率](https://androidccx.github.io/ascend-inference-tutorials/directory-model.html#base-reject)。
@@ -69,6 +71,8 @@ python work/package_series.py
 python work/verify_journey.py
 # 断网检查各方向的原理菜单、分步动画、手机布局和返回入口
 python work/verify_foundations.py
+# 检查每一讲的流程和 MegaGate 的输入与分发
+python work/verify_flows.py
 # 验证首页、目录、检索和手机布局
 python work/verify_atlas.py
 # 模拟解压后断网阅读，逐讲检查初读路线和返回入口

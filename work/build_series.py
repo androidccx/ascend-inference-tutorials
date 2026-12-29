@@ -1,6 +1,7 @@
 """生成不依赖外部资源的总目录和独立学习系列。"""
 import ast,re,json
 from pathlib import Path
+from series.flows import add_flows
 from series.catalog import catalog,extra
 from series.atlas import render_atlas, guide_lessons
 from series.foundations import library as films, with_prerequisites, course_prerequisites
@@ -19,7 +20,7 @@ def write(name,text):
     if out.parent!=Path('outputs'):
         text=re.sub(r'href="(?!#|https?:|/)', 'href="../',text)
     out.write_text(text,encoding='utf-8')
-css=read('v41.css')+read('more.css')+src('style.css')+src('reader.css')
+css=read('v41.css')+read('more.css')+src('style.css')+src('reader.css')+src('flows.css')
 land=read('land.js')
 def page(title,heading,sub,desc,entries,body,script,nav,direction,back,num_lessons):
     return f"""<!doctype html>
@@ -115,6 +116,7 @@ for i,k in enumerate(order):
     body=connect(fold_sources(body),k,path)
     group, family = next((anchor, members) for anchor,_,_,_,members in routes if k in members)
     body=guide_lessons(body,k,group,path)
+    body=add_flows(k,body)
     body=re.sub(r'<p class="principle">.*?</p>',lambda m:m[0]+course_prerequisites(k),body,count=1,flags=re.S)
     first=items[0][0]
     chapters[k]=(items,body)
@@ -202,7 +204,7 @@ for url,(short,body) in directories.items():
 
 # 同一份合同贯穿全部方向，放在根目录便于从嵌套讲义返回。
 story = re.sub(r'@page\((\w+)\)', lambda m:path(m[1]), src('journey.html'))
-story = with_prerequisites(story)
+story = add_flows('case', with_prerequisites(story))
 assert re.findall(r'<article id="([^"]+)">', story) == list(case_steps)
 tabs = ''.join(f'<a href="#{key}">{i:02} {row[0]}</a>' for i,(key,row) in enumerate(case_steps.items(),1))
 write(case_url, f"""<!doctype html>

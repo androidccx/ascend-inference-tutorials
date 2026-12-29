@@ -41,7 +41,39 @@
 <p class="principle">换个新模型，先问三个问题。它一共存了几套可选网络？每行实际选几套？有没有每行都用的共享分支？只知道第一个数，还不能估算每个位置的专家计算量。</p>
 <div class="ribbon"><div><b>可选总数 384</b><code>n_routed_experts</code></div><div><b>每行选择 6</b><code>num_experts_per_tok</code></div><div><b>共享数量 1</b><code>n_shared_experts</code></div></div>
 <p>一行输入有 5,120 个特征。普通打分路径会给出 384 个分数，选择时还要考虑打分函数和修正偏置。最后需要保留所选专家的编号和合并用的权重。编号决定把数据交给谁，权重决定回来的结果怎样相加。</p>
-<h3>对照源码，在哪里打分，在哪里规定选几位？</h3>
+<section id="megagate" class="gate-lab" data-flow="moe.router" aria-labelledby="gateTitle">
+<small>DeepSeek-V4.1-Flash　/　L26 文本路由</small>
+<h3 id="gateTitle">MegaGate 怎样从 384 位专家里选出 6 位？</h3>
+<p>想象每个 token 拿着一行特征，去和专家的打分标准逐一比较。<b>MegaGate</b> 把打分、挑选和计算合并权重放在一次融合调用里。先沿箭头走一遍，再看专家在什么地方计算。</p>
+<div class="gate-tools">
+<label>本轮 token 行数 <select id="gateRows"><option>1</option><option>16</option><option selected>256</option></select></label>
+<label><input type="checkbox" id="gateEplb"> 启用 EPLB 映射示例</label>
+<button type="button" id="gateReplay">重播流程 ↓</button>
+</div>
+<p class="gate-readout" role="status" id="gateReadout">256 行 × 每行 6 位 = 1,536 个路由选择，追踪专家 96 到卡 2。</p>
+<div class="gate-inputs">
+<div><b>本轮输入 · 每个 token 一行</b><code>hidden_states [<span data-rows>256</span>, 5120]</code><span>行数 T 随批次变化。每行 5,120 个数，已带上前文信息。</span></div>
+<div><b>模型参数 · 每位专家一行</b><code>gate_weight [384, 5120]</code><span>这层已有的打分矩阵。每行对应一位路由专家，宽度和输入相同。</span></div>
+</div>
+<ol class="flow-list gate-steps">
+<li><b>两路输入一起算分</b><div><code>hidden_states × gate_weightᵀ → [<span data-rows>256</span>, 384]</code>拿一个 token 的 5,120 个数，与一位专家那一行逐项相乘再求和，就填好一格。横着算完得到 384 格，整批共 <strong id="gateCells">98,304</strong> 格。这里画的是逻辑形状，融合时可以省去把整张表写回显存的步骤。</div></li>
+<li><b>每行各选 Top6</b><div>本例先把打分变为正数（先做 Softplus 再开平方，称为 sqrtsoftplus），再按加了修正偏置的分数挑出前 6 位。算份额时，回到没加偏置的分数，分别除以这 6 个分数之和。下方用归一化后的份额讲解，路由缩放另计。</div></li>
+<li><b>MegaGate 输出</b><div><div class="gate-pair"><code>专家编号<br>routed_ids [<span data-rows>256</span>, 6]</code><code>路由权重<br>routed_weights [<span data-rows>256</span>, 6]</code></div>两张表的同一格是一对。沿用上一讲的手算值，假设第 0 行选中 <strong>3、17、50、96、100、383</strong>，对应份额为 0.30、0.24、0.18、<strong>0.12</strong>、0.10、0.06。下标从 0 起，盯住分支 3 的专家 96。</div></li>
+<li class="gate-after"><b>下游 · 找物理位置</b><div><code id="gateMap">固定放置　逻辑 96 → 物理 96 → 卡 2</code>假设 8 张卡按编号连续放置，每卡 48 个位置。<span id="gateWhy">96 ÷ 48 的商为 2，余数为 0，对应卡 2 的本地第 0 位。</span> 切换上方 EPLB，观察位置如何改变。两条路径处理的都是相同参数的专家 96。</div></li>
+<li><b>Dispatch 分发</b><div><code>卡 0 · 第 0 行 · 分支 3 → <span data-owner>卡 2</span></code>按目的卡和专家整理任务，跨卡时把这行特征交给对方，保留能找回来源、行和分支的信息。<span id="gatePicks">1,536</span> 个选择可能落在相同卡上，不能据此推算网络消息条数。</div></li>
+<li><b>专家计算与 Combine</b><div><code>路由分支合回 [<span data-rows>256</span>, 5120]</code><span data-owner>卡 2</span> 算出专家 96 的结果。若第一格是 4，按份额贡献 4 × 0.12 = 0.48。归还给卡 0 的第 0 行，与另外五份贡献相加。路由分支按模型约定缩放，再与共享分支相加。</div></li>
+</ol>
+<p><b>换模型时怎么推？</b> 记下输入行数 T、特征宽度 H、路由专家数 E 和每行选几位 K。输入 [T, H] 和参数 [E, H] 给出打分 [T, E]，保留两张 [T, K] 表。共享专家不占 K 个名额。改变 T 只改变行数。这里的卡号、名单和分数都供手算。</p>
+<div class="gate-links"><a href="@page(eplb)#move">为什么要换位置 →</a><a href="@page(ep)#dispatch">怎么跨卡分发 →</a><a href="@page(dp)#slots">怎么回到原行 →</a></div>
+</section>
+<h3>在源码里，哪一行把编号交给了 EPLB？</h3>
+<p>这两段取自 vLLM-Ascend 公开提交 <b>34b9007cd</b>。先看 <a href="https://github.com/vllm-project/vllm-ascend/blob/34b9007cdc8e3af8a0ecc4c7d5502757ac6ebaa3/vllm_ascend/ops/fused_moe/deepgemm_mega_moe.py#L297-L349" target="_blank" rel="noopener">融合路径的适用条件 ↗</a>。例如输入和门控参数要符合 BF16、连续存储等要求，查表选专家的层不走此分支。启用 EPLB 时还得具备副本路由表。只凭形状无法断定实际调用了 MegaGate。</p>
+<p>先找 <code>out</code>，看看两张结果表的名字。手算把 1.5 留到最后再乘，实际调用可把缩放折进权重。若 1.5 已经折入，专家 96 的份额 0.12 在输出表中就变为 0.18，贡献直接算 4 × 0.18 = 0.72，不能再乘一次 1.5。</p>
+<!--LOCAL:megaGate-->
+<p>再看 <code>routed_ids</code> 怎样被改写。两处摘录在原文件中并不连续。流程图里的分发、专家计算和合并是逻辑步骤，后端可以把它们合在同一个内核里执行。</p>
+<!--LOCAL:megaMap-->
+<p class="gate-links"><a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/config.json" target="_blank" rel="noopener">模型维度和缩放 ↗</a><a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/model.py" target="_blank" rel="noopener">参考实现中 Gate 的打分和权重 ↗</a></p>
+<h3>再看 v0.30.0.post2 的外部打分路径</h3>
 <p>在 <code>DeepseekV41MoE.forward</code> 里，先看 <code>is_internal_router</code>。若为真，打分交给融合实现。下面摘录外部打分分支。把输入想成 N 行，每行代表本批次一个 token。</p>
 <!--SNIP:gate-->
 <p>接着回看构造函数，<code>FusedMoEFactory</code> 收到 <code>top_k=config.num_experts_per_tok</code>。这说明 6 是模型规定的专家数。注意力的 <code>index_topk=512</code> 用来选历史位置，两处 Top-K 处理的对象完全不同。</p>

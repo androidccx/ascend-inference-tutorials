@@ -23,3 +23,36 @@ choices('experts',3,i=>{
  const [id,w,x]=route[i]
  $('part').innerHTML=`<p>专家 ${id} 返回 ${x}，乘以权重 ${w.toFixed(2)}，贡献 <b>${(x*w).toFixed(2)}</b>。把六项加起来得到路由分支的输出。</p><div class="terms">${route.map(([,weight,value],j)=>`<span class="${j===i?'picked':''}">${(weight*value).toFixed(2)}</span>`).join(' + ')} = 2.12</div>`
 })
+
+// 只演示形状和专家放置。切换物理位置时不改变逻辑专家、分支和输入特征。
+;(() => {
+ const demo = document.getElementById('megagate')
+ const rows = document.getElementById('gateRows')
+ const eplb = document.getElementById('gateEplb')
+ function replay() {
+   // 重新触发箭头和节点的依次高亮。正文始终可读，减弱动态时由 CSS 关闭动画。
+   demo.classList.remove('tracing')
+   void demo.offsetWidth
+   demo.classList.add('tracing')
+ }
+ function update() {
+   const count = Number(rows.value)
+   const choices = (count * 6).toLocaleString('en-US')
+   const physical = eplb.checked ? 144 : 96
+   const device = '卡 ' + Math.floor(physical / 48)
+   demo.querySelectorAll('[data-rows]').forEach(el => el.textContent = count)
+   demo.querySelectorAll('[data-owner]').forEach(el => el.textContent = device)
+   document.getElementById('gateCells').textContent = (count * 384).toLocaleString('en-US')
+   document.getElementById('gatePicks').textContent = choices
+   document.getElementById('gateReadout').textContent = count+' 行 × 每行 6 位 = '+choices+' 个路由选择，追踪专家 96 到'+device+'。'
+   document.getElementById('gateMap').textContent = (eplb.checked?'EPLB 查表':'固定放置')+'　逻辑 96 → 物理 '+physical+' → '+device
+   document.getElementById('gateWhy').textContent = eplb.checked
+     ? '假设重排后，专家 96 的参数已移到物理位置 144。144 ÷ 48 的商为 3，余数为 0，任务改交卡 3 的本地第 0 位。'
+     : '96 ÷ 48 的商为 2，余数为 0，对应卡 2 的本地第 0 位。'
+   replay()
+ }
+ rows.addEventListener('change',update)
+ eplb.addEventListener('change',update)
+ document.getElementById('gateReplay').addEventListener('click',replay)
+ update()
+})()

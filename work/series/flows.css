@@ -1,0 +1,48 @@
+/* 原理和讲义共用一条从上到下的阅读路径。连接箭头只表达先后，数据与理由留在同一行。 */
+.flow-mini,.flow-base,.gate-lab{box-sizing:border-box;margin:18px 0 24px;padding:14px 18px;border:1px solid #ceddd3;border-radius:9px;background:#f6f8f1;color:#213e37;line-height:1.75;overflow-wrap:anywhere}
+details.flow-mini>summary,.flow-base>b,.gate-lab>small{font-weight:700;color:#185849;font-size:15px;letter-spacing:.04em}
+details.flow-mini>summary{cursor:pointer;padding:0}
+details.flow-mini[open]>summary{margin-bottom:4px}
+ol.flow-list{display:block;list-style:none;padding:0;margin:10px 0 0;counter-reset:step}
+ol.flow-list>li{counter-increment:step;display:grid;position:relative;grid-template-columns:7.6em minmax(0,1fr);gap:0 10px;align-items:start;margin:0;padding:9px 8px 9px 38px;border-radius:6px;font-size:15px;line-height:1.75}
+ol.flow-list>li:before{content:counter(step,decimal-leading-zero);position:absolute;top:10px;left:2px;width:26px;height:24px;text-align:center;background:#285e53;border-radius:5px;color:#fff;font:600 13px/24px system-ui}
+ol.flow-list>li:not(:last-child):after{content:"↓";position:absolute;top:36px;bottom:-7px;left:14px;border-left:1px solid #84ab98;text-indent:-.5em;color:#396957;font:16px/1.1 system-ui;display:flex;align-items:end}
+ol.flow-list>li>b{color:#185849}
+ol.flow-list>li>div{min-width:0}
+.gate-jump,.gate-links a{display:inline-block;text-decoration:underline;text-underline-offset:4px;color:#145949;font-weight:600;font-size:15px}
+.gate-jump{margin-top:10px}
+.gate-lab{scroll-margin-top:78px;padding:22px;background:#fbfaf3;border-color:#d3c9b2}
+.gate-lab h3{margin:6px 0 10px;font-size:clamp(21px,3vw,26px)}
+.gate-lab p{font-size:16px;margin:10px 0}
+.gate-links,.gate-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px}
+.gate-tools{margin-top:17px;font:600 15px/1.5 system-ui}
+.gate-tools label{display:flex;align-items:center;gap:7px;cursor:pointer}
+.gate-tools select,.gate-tools button{min-height:36px;margin:0;border-radius:6px;padding:5px 10px;font:inherit;cursor:pointer;border:1px solid #356153;background:#fffdf6;color:#174d40}
+.gate-tools input{width:18px;height:18px;accent-color:#265d4c}
+.gate-tools button{color:white;background:#245249}
+.gate-lab .gate-readout{color:#8b4628;font-size:15px;font-weight:700}
+.gate-inputs,.gate-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.gate-inputs>div{padding:12px 14px;border:1px solid #c3d6ce;background:#f0f6f0;border-radius:8px;font-size:15px}
+.gate-inputs>div+div{background:#f9f0df;border-color:#e4d2b1}
+.gate-lab code{display:block;background:transparent;padding:3px 0;color:#774122;white-space:normal;font:bold 15px/1.65 Consolas,monospace;overflow-wrap:anywhere}
+.gate-inputs:after{content:"↓　两路一起参与打分　↓";grid-column:1/-1;text-align:center;color:#32634f;font-weight:bold;font-size:14px}
+ol.gate-steps>li{grid-template-columns:minmax(0,1fr);padding-block:12px;border-top:1px solid #e6e3d8}
+ol.gate-steps>li>b{font-size:16px}
+ol.gate-steps>li:before{top:14px}
+ol.gate-steps>li:not(:last-child):after{top:41px;bottom:0}
+ol.gate-steps>li.gate-after{border-top:2px dashed #bb926a}
+ol.gate-steps>li:nth-child(n+4):before{background:#935333}
+.gate-lab strong{color:#944827}
+@media(max-width:700px){
+ .flow-mini,.flow-base,.gate-lab{padding:12px}
+ ol.flow-list>li{grid-template-columns:minmax(0,1fr);padding-right:0;padding-left:33px}
+ .gate-inputs,.gate-pair{grid-template-columns:minmax(0,1fr);gap:4px}
+ .gate-inputs>div{padding:10px}
+ .gate-lab code{font-size:14px}
+}
+@media(prefers-reduced-motion:no-preference){
+ @keyframes stepglow{0%,85%{background-color:#e2efdf}100%{background-color:transparent}}
+ .flow-mini[open] li,.base-panel:not([hidden]) .flow-list>li,.gate-lab.tracing li{animation:stepglow .85s ease-out var(--wait,0s)}
+ .flow-list li:nth-child(2){--wait:.45s}.flow-list li:nth-child(3){--wait:.9s}.flow-list li:nth-child(4){--wait:1.35s}
+ .gate-steps li:nth-child(5){--wait:1.8s}.gate-steps li:nth-child(6){--wait:2.25s}
+}

@@ -1654,5 +1654,23 @@
     2354,
     "前面的分支分别处理其他模式。这里只追踪直接执行这一条路。",
     "else:\n    # Eager (NONE): call the raw model directly.\n    model_output = self.model(**model_inputs)"
+  ],
+  "megaGate": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/deepgemm_mega_moe.py",
+    420,
+    432,
+    "把输入特征和门控矩阵一起交给融合路由算子。",
+    "self.mega_gate(\n    x,\n    gate.weight,\n    self.topk,\n    False,\n    0,\n    layer.router.routed_scaling_factor * routed_scale,\n    0,\n    bias=gate.e_score_correction_bias,\n    image_bias=image_bias,\n    image_token_mask=image_token_mask if image_bias is not None else None,\n    out=(routed_ids, routed_weights),\n)"
+  ],
+  "megaMap": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/deepgemm_mega_moe.py",
+    443,
+    446,
+    "仅当有 EPLB 状态时，才按副本路由表转换编号。",
+    "if layer.router.eplb_state is not None:\n    # MRV2 updates this table in place after migration.\n    table = layer.router.eplb_state.expert_replica_routing_table\n    routed_ids.copy_(map_to_physical_for_ascend(routed_ids, table))"
   ]
 }

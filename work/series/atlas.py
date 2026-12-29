@@ -66,6 +66,7 @@ topics = {
 
 # 这些是某一讲里的小节，保留直达入口，但不重复计算讲数。
 sections = {
+    'moe': [('megagate','MegaGate · 从输入到专家分发','mega_gate bf16_mega_gate hidden_states gate_weight Top6 路由打分')],
     'kv': [('window-cost','窗口组的 131,072 B','窗口缓存 128 1024 字节'),
            ('ring-cost','G1 环形状态怎么算','131072 B 环形缓冲区'),
            ('address','谁决定 KV 块的物理位置','block 物理分布 布局 映射')],
