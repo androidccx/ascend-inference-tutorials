@@ -4,6 +4,7 @@ from pathlib import Path
 from series.catalog import catalog,extra
 from series.atlas import render_atlas, guide_lessons
 from series.films import films
+from series.connections import case_url, steps as case_steps, connect
 from series.pathways import routes,transfer
 from extend41 import excerpt
 from series.added import local_excerpt,volumes,folders,course_path as path
@@ -109,7 +110,7 @@ for i,k in enumerate(order):
     if name=='系列':
         name=f'系列 {i+1:02}'
     body,items=lessons(k)
-    body=fold_sources(body)
+    body=connect(fold_sources(body),k,path)
     group, family = next((anchor, members) for anchor,_,_,_,members in routes if k in members)
     body=guide_lessons(body,k,group,path)
     first=items[0][0]
@@ -194,3 +195,26 @@ def front(title, body, script, kind):
 write('index.html',front('昇腾推理 · 七大学习方向',home,src('atlas.js')+'\n'+script_for(['home']),'atlas-home'))
 for url,(short,body) in directories.items():
     write(url,front(short+' · 学习目录与练习题',body,src('directory.js'),'atlas-sub'))
+
+# 同一份合同贯穿全部方向，放在根目录便于从嵌套讲义返回。
+story = re.sub(r'@page\((\w+)\)', lambda m:path(m[1]), src('journey.html'))
+assert re.findall(r'<article id="([^"]+)">', story) == list(case_steps)
+tabs = ''.join(f'<a href="#{key}">{i:02} {row[0]}</a>' for i,(key,row) in enumerate(case_steps.items(),1))
+write(case_url, f"""<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>一份合同，七步看懂推理 · DeepSeek-V4.1-Flash</title>
+<style>{css}{src('journey.css')}</style></head>
+<body id="top"><header><div id="paint" aria-hidden="true"></div><div class="wide">
+<div class="brand crumb"><a class="home" href="index.html"><b class="seal">手记</b>七大学习方向</a>
+<span>综合案例 · DeepSeek-V4.1-Flash</span></div>
+<h1>一份合同，七步看懂推理</h1>
+<div class="sub">草稿五个字全中，货物怎么还送错了地方？</div>
+<p>从两条容易读混的条款出发，追到每个字怎么选、每张卡在算什么、用户究竟等了多久。<br>案例使用虚构合同和手算数据，浏览器里就能试。</p>
+<div class="entries"><a class="action" href="#input">从合同开始 ↓</a><a class="quiet" href="#draftLab">直接试投机解码</a><a class="quiet" href="#evidence">查看验证步骤</a></div>
+</div></header>
+<nav aria-label="案例步骤"><div class="wide">{tabs}</div></nav>
+<main>{story}</main>
+<script>
+{land}
+{src('journey.js')}
+</script></body></html>""")

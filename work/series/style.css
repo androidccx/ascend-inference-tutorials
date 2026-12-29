@@ -141,3 +141,17 @@ details.source-read{margin:1em 0;padding:12px 16px;border:1px solid var(--line);
  #prefixView tr:nth-child(n+4){animation-delay:.27s}
  @keyframes readStep{from{opacity:.25;transform:translateY(5px)}}
 }
+
+.branch-out,.case-access{padding:20px 22px;border:1px solid #b2c8b8;border-left:4px solid #347467;background:#edf3e9;border-radius:5px;margin:25px 0 0;line-height:1.85}
+.branch-out p,.atlas .case-access p{margin:9px 0 12px}
+.branch-out b,.atlas .case-access b{color:#84401f}
+.branch-out div,.atlas .case-access div{display:flex;flex-wrap:wrap;gap:5px 18px;font-size:15px;margin:10px 0}
+.branch-out>a,.atlas .case-read a{font-weight:bold}
+.atlas .case-read{margin-top:12px}
+.atlas .case-access h2{font-size:clamp(22px,3.2vw,32px);margin:8px auto}
+.atlas .case-access a,.atlas .case-read a{color:#105c52;text-decoration:underline;text-underline-offset:4px}
+.atlas .case-access a:hover,.atlas .case-read a:hover{color:#943520}
+
+.atlas .case-review{scroll-margin-top:86px;margin:20px 0;padding:18px;border:1px solid #b7cabc;background:#edf3e9;border-radius:6px}
+.atlas .case-review summary{cursor:pointer;font-weight:600;color:#804725}
+.atlas .case-review p{margin:10px 0}

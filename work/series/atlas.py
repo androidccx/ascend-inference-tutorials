@@ -2,6 +2,7 @@
 from html import escape, unescape
 import re
 from .pathways import first_reads, retelling
+from .connections import steps, case_url, directions, case_link, challenge
 
 # 讲义页的顶部导航字数很短，总览多给一点上下文，让读者能跨系列选课。
 # 每项用 | 分隔仅用于检索的别名。用锚点做键，调整讲课顺序不会让链接串行。
@@ -208,11 +209,12 @@ def render_atlas(routes, catalog, chapters, quizzes, path, film, film_count):
 <p><b>学完能做什么</b>　{goal}</p>
 <p><b>换个例子讲一遍</b>　{escape(prompt)}</p>
 <details class="retell"><summary>说完再展开，核对思路</summary><p>{escape(explanation)}</p></details>
+<div class="case-read">{case_link(directions[anchor])}</div>
 {more}</div>
 <div id="lesson-books">{''.join(books)}</div></section>
 <section id="exercises" class="extra-pane"><div class="chapterhead"><h2>练习题</h2><small>{count} 题</small></div>
 <p>先试着用自己的话解释原因，再做题。提交后会显示解析，每题都能回到对应讲义。</p>
-{''.join(papers)}{extra_lab}</section>
+{''.join(papers)}{extra_lab}{challenge(anchor)}</section>
 <div class="dir-end"><a href="#lessons">↑ 回到学习目录</a>{forward}</div>
 </div></div></main>''')
 
@@ -223,6 +225,8 @@ def render_atlas(routes, catalog, chapters, quizzes, path, film, film_count):
             cards.append(f'<div><strong>{title}</strong><a href="{path(k)}#{a}">先读「{caption}」</a></div>')
         future.append(f'<div class="plans"><h3><i>P{rank}</i>{label}</h3><div>{"".join(cards)}</div></div>')
 
+    for step, (label, question, keywords) in steps.items():
+        index.append([f'{case_url}#{step}','综合案例 · DeepSeek-V4.1-Flash', label, question, keywords, '合同案例 V4.1 准确度与性能'])
     # 搜索只携带小型文本索引。答题数据仅写进所属方向的子目录。
     data = json.dumps([index,redirects],ensure_ascii=False,separators=(',',':')).replace('<',r'\u003c')
     home = f'''
@@ -258,6 +262,11 @@ def render_atlas(routes, catalog, chapters, quizzes, path, film, film_count):
 <div id="directory" class="portal">
 <div class="chapterhead"><h2>初学者学习顺序</h2><small>从一次请求到系统架构</small></div>
 {''.join(overview)}
+<section class="case-access" id="case-study">
+<b>学完基础，串起来用　·　DeepSeek-V4.1-Flash</b>
+<h2><a href="{case_url}">一份合同，七步看懂推理 →</a></h2>
+<p>交付地是苏州港，收发票的地方是广州港。草稿全猜中，货物怎么还会送错？亲手改一次，分开看答案、用时和整批吞吐。</p>
+<div><a href="{case_url}#history">长文怎样找证据</a><a href="{case_url}#exchange">跟两行数据跨卡</a><a href="{case_url}#draftLab">试五种送验长度</a><a href="{case_url}#evidence">核对准确度和性能</a></div></section>
 <section id="tour" class="extra-pane"><div class="chapterhead"><h2>跟一次推理</h2></div>
 {film}
 <div class="trace"><b>跟着一行数据跨卡</b>

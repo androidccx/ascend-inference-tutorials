@@ -9,7 +9,7 @@ from series.pathways import routes
 
 root = Path("outputs").resolve()
 # 只打包课程目录登记的网页。临时预览和历史页面即使还留在输出目录，也不会被发布。
-published = ["index.html", "kv-cache-ascend.html"]
+published = ["index.html", "kv-cache-ascend.html", "deepseek-v41-inference.html"]
 for slug, _, _, _, keys in routes:
     published.append(f"directory-{slug}.html")
     published.extend(course_path(key) for key in keys)

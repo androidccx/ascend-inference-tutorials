@@ -15,6 +15,8 @@
 
 每讲先解释原理和用途，再用例子推演。源码默认折叠，读懂例子后可以逐段展开，也可以在页首一次展开本系列的源码。每个方向的目录都标出了初读路线。读完一讲，沿「初读」链接继续。第一遍共 38 讲，每个方向读完后，回目录试着讲解一个新例子，展开核对思路，再选做练习或阅读进阶内容。完整资料共 23 个系列、109 讲、56 段动画和 109 道目录练习。模型内部另有 Qwen3-8B 缓存加练，共 18 题。
 
+学完基础，打开 [一份合同，七步看懂推理](https://androidccx.github.io/ascend-inference-tutorials/deepseek-v41-inference.html)。跟着同一个问题读长文、分发专家任务、选择下一字，再亲手改变 [投机解码的送验长度](https://androidccx.github.io/ascend-inference-tutorials/deepseek-v41-inference.html#draftLab)。最后把草稿连续通过数、与目标模型的一致性、合同答对率和生成时间分开核对。合同和时间数字均为教学假设。七个方向的练习区各有一道不计分的案例推演，可以先判断再展开核对。离线时在首页七个方向下方进入，也可以从各系列第一讲末尾的「接着想」进入。
+
 想弄懂 DP 空跑，可以从 [DP1 没有本地请求，为什么还要进入前向](https://androidccx.github.io/ascend-inference-tutorials/inference-dp.html#idle) 开始，动手切换 [占位行和真实行](https://androidccx.github.io/ascend-inference-tutorials/inference-dp.html#rows)，再看 [什么时候会拖慢推理](https://androidccx.github.io/ascend-inference-tutorials/inference-dp.html#idlecost)。离线阅读时，在「05 多卡分工」的 DP 目录中也能找到这三讲。
 
 继续打开 [DP · Combine 怎样回到原位](https://androidccx.github.io/ascend-inference-tutorials/inference-dp.html#slots)，交换专家结果的到达顺序，看看两行输入如何各自取回结果。课程中的源码节选可回到公开仓库核对。手算数字和浏览器动画用于演示原理。
@@ -59,6 +61,8 @@ python work/package_series.py
 已安装 Python Playwright 和 Microsoft Edge 的环境可以运行下列浏览器测试。
 
 ```powershell
+# 验证合同案例的 60 种选择组合和跨系列跳转
+python work/verify_journey.py
 # 验证首页、目录、检索和手机布局
 python work/verify_atlas.py
 # 模拟解压后断网阅读，逐讲检查初读路线和返回入口
