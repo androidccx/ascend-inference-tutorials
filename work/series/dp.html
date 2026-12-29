@@ -4,7 +4,7 @@
 <p>这里设 DP = 2、TP = PP = 1，两个进程各用一张卡，共同组成大小为 2 的专家组。称它们为 DP0 和 DP1。这个例子里两组成员恰巧相同，通信目的不同。关闭跨 DP 的专家分工后，要重新判断两端是否还需要一起进入某段计算。</p>
 <div class="ribbon"><div><b>① 引擎之间</b>这一波还要继续吗？<small>唤醒、未完成请求、暂停。</small></div><div><b>② Worker 之间</b>本轮各端要执行多少行？<small>批次长度、图模式、草稿许可。</small></div><div><b>③ 层内专家之间</b>哪几行要交给哪张卡？<small>分发特征、计算、合并。</small></div></div>
 <p>EngineCore 管调度，Worker 负责执行模型。一波工作可以跨很多轮调度，一次前向又可以经过很多个 MoE 层。先在脑中分开这三个时间尺度。</p>
-<aside>第一遍先学<a href="#meta">两端怎样交换批次信息</a>，再跟着<a href="#join">一行特征跨卡</a>。想直接查源码，可以看<a href="#keys">分发时保存的索引</a>和<a href="#slots">合并时如何找到原行</a>。</aside>
+<aside>第一遍先学<a href="#meta">两端怎样交换批次信息</a>，再跟着<a href="#join">一行特征跨卡</a>。遇到 DP1 没有请求，先看<a href="#idle">为什么要空跑</a>、<a href="#rows">怎样认出占位行</a>和<a href="#idlecost">空跑的性能影响</a>。想直接查源码，可以看<a href="#keys">分发时保存的索引</a>和<a href="#slots">合并时如何找到原行</a>。</aside>
 <!--FILM:dp-->
 <h3>启动时先确定同组成员，有请求时再唤醒</h3>
 <p>普通初始化路径按并行配置组织进程。Worker 知道自己在 DP 组里的编号，知道以后跟谁一起交换信息。这里的 rank 是组内编号。单看 DP1 这个名字，推不出它在一般部署里的物理设备号。</p>
@@ -28,7 +28,7 @@
 <p>引擎的状态求和和这里的批次表求和在不同位置，数据含义也不同。到了实际的 MoE 层，还要按路由结果把特征发给专家，那一步传的数据又变了。</p>
 <!--LESSON join 追踪跨卡分支-->
 <h2>问题甲在 DP0，为什么卡 1 也会算它的一行？</h2>
-<p class="lead">回到<a href="@page(forward)#route">第 27 层的例子</a>。把问题甲当前的一行特征叫作 A，问题乙的一行叫作 C。每行选六位专家。假设卡 0 放 E0 到 E191，卡 1 放 E192 到 E383。两行都在正常计算，这里只追踪 E383。</p>
+<p class="lead">回到<a href="@page(forward)#route">第 27 层的例子</a>。把问题甲当前的一行特征叫作 A，问题乙的一行叫作 C。每行选六位专家。假设卡 0 放 E0 到 E191，卡 1 放 E192 到 E383。两行都在正常计算，这里只追踪 E383。想知道 C 结束后会怎样，可以跳到<a href="#idle">DP 空跑</a>。</p>
 <!--FILM:dpjoin-->
 <div class="table"><table><thead><tr><th>看哪一步</th><th>DP0 的 A</th><th>DP1 的 C</th></tr></thead><tbody>
 <tr><td>本层选中的专家</td><td>3、17、50、96、100、383</td><td>192、193、205、230、250、270</td></tr>
@@ -62,11 +62,109 @@
 <p>专家编号 E383 只说明谁来算。分发时还会保留对应关系，合并时用它把每一份结果送回原输入位置，再结合路由权重。可以在纸上把 A 的这一份写成“DP0 · 第 0 行 · 第 6 个分支”。这是为了理解去向而写的标记，Python 代码把算子返回的辅助信息直接交回去，没展开成这三个字段。</p>
 <p>沿用<a href="@page(forward)#output">前向系列的数字</a>。只取一个输出分量，E383 算得 1，权重 0.06，这份贡献就是 0.06。DP0 其余五份贡献合计 2.06，六份加起来是 <b>2.12</b>。DP0 继续算后面的层，DP1 同样合并 C 的六份结果。</p>
 <details><summary>如果走的是 AllGather，怎样找回原行？</summary><p>查看 <code>TokenDispatcherWithAllGather</code>。它保留重排索引并调用还原算子。</p><!--LOCAL:rowother--></details>
-<p>如果 DP0 有两行都选中 E383，收到的两份结果该怎么分？<a href="#keys">下一讲增加一行 B</a>，看分发时要记下哪些信息。</p>
+<p>现在让 C 结束，A 继续生成。卡 1 的 7 份工作会全部消失吗？<a href="#idle">下一讲看 DP1 没有本地请求时还要做什么。</a></p>
+
+<!--LESSON idle DP 空跑-->
+<h2>DP1 没有本地请求，为什么还要空跑一次？</h2>
+<p class="lead">上一讲，卡 1 收到 7 份专家任务。现在让 DP1 的请求 C 结束，DP0 的 A 仍然选中 E383。去掉 C 的 6 份，<b>卡 1 还剩 1 份真实任务</b>。它属于 DP0。</p>
+<p>这时 DP1 用占位输入走一次前向，叫作 <b>Dummy Forward（DP 空跑）</b>。“空”指本轮没有本地真实输入。两端进入同一层的通信后，E383 才能收到 A 的特征。假如 DP1 因为本地队列为空就独自退出，DP0 可能一直等不到这次通信完成。</p>
+<p>动画按执行顺序重放一次。我们已经知道 A 会选谁，程序刚进入前向时还不知道。要等到<a href="@page(forward)#route">第 27 层的路由器</a>做完选择，才知道这一层去哪张卡。</p>
+<!--FILM:dpidle-->
+<div class="table"><table><thead><tr><th>看哪一步</th><th>DP0</th><th>DP1</th></tr></thead><tbody>
+<tr><td>本地调度</td><td>有 1 行真实输入</td><td>0 行真实输入，跟随补齐</td></tr>
+<tr><td>第 27 层路由</td><td>选中 3、17、50、96、100、383</td><td>参加同一轮专家通信</td></tr>
+<tr><td>分发后</td><td>5 个本地专家处理这行</td><td>E383 为 DP0 处理这行</td></tr>
+<tr><td>合并后</td><td>取回 6 份贡献，继续执行</td><td>本地没有用户要接收新词元</td></tr></tbody></table></div>
+<p><b>补齐的输入是占位的，收到的专家任务却可能是真的。</b>这也解释了为什么只看本地请求数，可能把一张忙着算专家的卡误判为空闲。</p>
+<h3>队列一空就会触发吗？</h3>
+<p>看 vLLM 这段引擎循环，按顺序问三个问题。</p>
+<ol><li><b>这一步已经执行了工作吗？</b>如果 <code>executed</code> 为真，就不会进入下面的空跑分支。</li>
+<li><b>本地还有未完成请求吗？引擎组还在运行吗？</b>当 <code>local_unfinished_reqs</code> 和 <code>engines_running</code> 都为假，<code>continue</code> 直接回到循环。请求还在等数据时，即使本轮没有可执行的输入，也可能算未完成。</li>
+<li><b>执行器在休眠吗？</b>走到这一步且没有休眠，才调用 <code>execute_dummy_batch()</code>。本例 DP1 没有本地请求，但组还在运行，走到这里。</li></ol>
+<!--LOCAL:idleengine-->
+<p>再跟到 vLLM-Ascend 的 Worker。它用 <code>decode_query_len</code> 决定模拟输入的长度，传给 <code>_dummy_run</code>。本例设为 1，暂时只画一行。<code>is_idle_dp=True</code> 标出这是运行时跟随补齐。不能把所有 <code>_dummy_run</code> 都当成这一种情况，预热和图捕获也会构造模拟输入。</p>
+<!--LOCAL:idletokens-->
+<details><summary>空闲端还要不要做 EPLB 专家计数？</summary><p>看这里保留的记录上下文。负载均衡需要知道 E383 处理了从 DP0 来的真实任务。把整轮计数清掉，就会漏掉这个负载。继续读<a href="@page(eplb)">EPLB 系列</a>。</p><!--LOCAL:idlerecord--></details>
+<p>现在留下一个疑问。DP1 自己已经有一行占位输入，DP0 又给它发来一行特征。两边都叫“第 0 行”，<a href="#rows">怎样分清谁是谁</a>？如果关心延迟，也可以直接看<a href="#idlecost">空跑什么时候会拖慢推理</a>。</p>
+<!--LESSON rows 分清占位行-->
+<h2>同为第 0 行，DP1 怎么挡住占位行 D，又接收真实行 A？</h2>
+<p class="lead"><b>DP1 在发送前就知道哪一行是自己补的。</b>到了专家计算这一步，它读的是分发后交给本卡专家的那批特征。把这两批数据分开看，就能解释为什么 DP1 可以发出 0 行，同时替 DP0 算 1 行。</p>
+<p>沿用第 27 层的例子。把 DP0 的真实输入叫 <b>A</b>，把 DP1 为了跟上这一轮而构造的输入叫 <b>D</b>。两张卡各有一行，行号都从 0 开始。A、D 是画图用的名字。每一行代表当前层的一串特征值。</p>
+<div class="ribbon"><div><b>① 本地输入</b>这行是补的吗？<small>is_padding 为真表示占位。</small></div><div><b>② 分发入口</b>这行允许发吗？<small>x_active_mask 为真表示允许。</small></div><div><b>③ 专家输入</b>分给本卡哪些任务？<small>看分发后的特征和专家分组。</small></div></div>
+<p>先看一种具体情况。假设用 vLLM V2 直接执行模型（eager），昇腾选择普通 MC2 统一模式，<code>VLLM_MOE_SKIP_PADDING</code> 已开启，TP 和 PCP 都为 1，且没有额外对齐行。MC2 在这里负责把特征交给专家并把结果送回。只跟踪 A 选中的六个专家里的 E383。</p>
+<!--FILM:dprows-->
+<h3>第一步，谁写下“这行是补的”？</h3>
+<p>真实批次里，昇腾 Runner 把前面的真实行标为 False，把为了满足执行形状而补在后面的行标为 True。例如有两行真实输入，补到四行，标记就是 <code>[False, False, True, True]</code>。本例 DP0 只有一行 A，得到 <code>[False]</code>。</p>
+<details><summary>看 DP0 怎样标出真实行和尾部补齐行</summary><!--LOCAL:realpadding--></details>
+<p>DP1 走<a href="#idle">上一讲的空闲调用</a>。Worker 传入 <code>is_idle_dp=True</code>，说明为什么要跑这轮。走到 vLLM 的模拟批次分支时，本轮没有在做性能分析，<code>is_profile=False</code>，所以传给 <code>InputBatch.make_dummy</code> 的 <code>is_padding=not is_profile</code> 等于 True。昇腾批次类把它交给 vLLM，下面的 <code>fill_</code> 把整批都标成占位。</p>
+<aside>版本说明　下面用 vLLM <code>da4e20a293</code> 跟踪模拟输入、行标记和模型执行。与本系列其他片段使用的 <code>b279cf7c</code> 相比，<code>make_dummy</code> 的参数有变化。这里对照公开源码讲调用关系，未做整套版本的上卡验证。</aside>
+<details id="batchVersions"><summary>版本提示 · 这里用 vLLM da4e20a293 对照昇腾的 make_dummy 接口</summary>
+<p>接入模型先检查方法签名。加载下面的补丁后，实际接收调用的是昇腾的 <code>AscendInputBatch</code>。公开版 vLLM <code>b279cf7c</code> 还会传一个 <code>num_reqs_after_padding</code> 参数，vLLM-Ascend <code>34b9007cd</code> 这里的签名没有接收它。直接按这两处代码调用会报意外关键字参数错误。</p>
+<!--LOCAL:batchpatch--><!--LOCAL:ascbatchsig--><!--LOCAL:batchkwarg-->
+<p>因此本讲构造模拟批次和传递上下文的片段取自接口变更前的公开提交 <code>da4e20a293</code>。两版都使用 <code>is_padding=not is_profile</code>。接入新模型时，请对照自己所用版本的调用处和方法定义。</p></details>
+<!--LOCAL:dummyrows-->
+<p>这里有两个容易看错的地方。词元编号 0 也可能来自真实请求。判断行是否占位，要读单独的布尔标记。再看 <code>is_idle_dp</code>，它说明整个进程这一轮在做什么，无法替代每一行自己的标记。</p>
+<details><summary>顺着调用走一遍，谁把 is_padding 传给模型？</summary>
+<p>先看 vLLM 的调用，再看昇腾如何把标志传回原始批次类。上面的 <code>fill_</code> 执行后，Runner 将得到的行标记放入前向上下文。整图回放走单独入口，不能只靠这里的断点判断有没有执行。</p>
+<!--LOCAL:dummyflag--><!--LOCAL:asctobase--><!--LOCAL:rowcontext--></details>
+<h3>第二步，为什么 True 到了分发前变成 0？</h3>
+<p>把掩码想成每行一个开关。<code>is_padding</code> 问“这行是补的吗”，<code>x_active_mask</code> 问“这行能发吗”。问题的方向相反，所以要先取反，再与原有通信掩码逐位相与。下面用 1 表示真，0 表示假。原掩码先处理通信长度对齐，本例两边都是 1。</p>
+<div class="table"><table><thead><tr><th>本地输入</th><th>原掩码</th><th>是占位吗</th><th>取反后</th><th>最终允许发吗</th></tr></thead><tbody>
+<tr><td>DP0 第 0 行 · A</td><td>1</td><td>0</td><td>1</td><td><b>1 与 1 = 1</b>，允许</td></tr>
+<tr><td>DP1 第 0 行 · D</td><td>1</td><td>1</td><td>0</td><td><b>1 与 0 = 0</b>，挡住</td></tr>
+</tbody></table></div>
+<div class="formula">允许发送 = 原通信掩码 &amp; ~is_padding<small>这是本例行数对齐、无需切片时的简写。~ 表示逐位取反，&amp; 表示两个条件同时成立。</small></div>
+<details><summary>原掩码为什么两边都是 1？哪些条件会跳过过滤？</summary>
+<p>平台收到的长度已经包含这批模拟输入。<code>num_actual_tokens</code> 这个名字在此处容易误导人。先看它被赋了什么值，再看 <code>_mask_runner_padding</code> 是否会继续处理。</p>
+<!--LOCAL:basebits--><!--LOCAL:paddinggate--></details>
+<details><summary>看昇腾怎样取反、对齐和逐位相与</summary><p>在 <code>PrepareAndFinalizeWithMC2.prepare</code> 中找到调用，再进入 <code>_mask_runner_padding</code>。这里只展开本例使用的分支，TP = 1，前面的序列切分分支没有进入。</p><!--LOCAL:rowprepared--><!--LOCAL:rowvalid--></details>
+<h3>第三步，DP1 的 0 会不会把 A 也挡掉？</h3>
+<p><b>不会。这个 0 对应 DP1 准备发出的 D。</b>再看<a href="#join">分发入口</a>的三个参数。<code>x</code> 放本地特征，<code>expert_ids</code> 放它选中的专家，<code>x_active_mask</code> 标明哪些本地输入行可以分发。A 出发时查 DP0 的 1。DP1 仍进入同一个分发算子，才能接到 A 的 E383 分支。</p>
+<aside><b>注意这里的 0 有两个含义。</b>对 D 而言，掩码位 0 表示不发。代码里的 <code>global_bs == 0</code> 表示使用统一模式。后者决定分发器会不会传入这个掩码。</aside>
+<details><summary>如何判断自己的部署能否照搬这张表？</summary>
+<p>先查 <code>select_moe_comm_method</code> 的调试日志，核实本层走的是普通 <code>MC2</code>。再看分发器的 <code>global_bs</code>、<code>VLLM_MOE_SKIP_PADDING</code> 和实际掩码。两张卡的数量本身不足以确定通信实现。此版本在非统一模式下不会给这个算子传 <code>x_active_mask</code>。融合 MC2、AllGather、AllToAll 也要分别查。</p>
+<p><a href="#join">对照前文的通信选择源码</a>，再看本例怎样设置 <code>global_bs</code>。</p><!--LOCAL:mc2mode--></details>
+<p>回看<a href="#receipt">分发后的专家输入</a>。E383 从 <code>expand_x</code> 里取到 A 的特征。DP1 本地的 D 已经过滤掉，行号相同也不会混在一起。</p>
+<div class="box" id="rowLab">
+<h3>动手数一数，卡 1 到底接到几份任务？</h3>
+<p>先保留 D，把 A 的最后一位专家改成卡 0 上的 E101。再换回 C，观察哪一个选择改变了本地掩码，哪一个改变了远端发来的任务。</p>
+<div class="pickline"><b>DP1 本地输入</b><div class="choices" id="rowLocal"><button value="0">占位 D</button><button value="1">真实 C</button></div></div>
+<div class="pickline"><b>A 的最后一支</b><div class="choices" id="rowExpert"><button value="1">卡 1 的 E383</button><button value="0">卡 0 的 E101</button></div></div>
+<div id="rowOut" aria-live="polite"></div>
+</div>
+<p>过滤 D 只解决了“哪些行能发”的问题。<a href="#idlecost">下一讲看 DP1 还做了哪些工作，哪些可能让 DP0 多等。</a></p>
+
+<!--LESSON idlecost 空跑与性能-->
+<h2>DP1 空跑了一轮，DP0 的回答一定变慢吗？</h2>
+<p class="lead"><b>先看谁在等谁。</b>如果 DP1 早早到达分发点，等 DP0 准备好 A，那么 DP1 在等，DP0 没被这段等待拖慢。反过来，A 已经就绪，DP1 还在准备占位输入，两张卡又必须到齐才能继续，DP0 就得多等一会儿。</p>
+<p>把镜头停在同一层的 Dispatch 入口。竖线表示两端终于都准备好了，可以开始交换特征。横向只表示先后和重叠，图里没有时间刻度。实际算子可能把计算和通信重叠起来。</p>
+<!--FILM:dpcost-->
+<div class="formula">这个同步点上，DP0 等待的时间 ≈ max(0，DP1 就绪时刻 − DP0 就绪时刻)<small>两端从同一个时间原点计时。这里只算等另一端就绪的部分，后面传特征、算专家、送回结果还要时间。</small></div>
+<h3>占位行已经被挡住，为什么还会有开销？</h3>
+<p><a href="#rows">上一讲的掩码</a>管的是 MoE 分发入口。程序到这里之前，已经做过一部分工作。继续沿用直接执行模型的例子，把一轮前向拆开看。</p>
+<div class="table"><table><thead><tr><th>看哪一段</th><th>DP1 做了什么</th><th>怎样读这段时间</th></tr></thead><tbody>
+<tr><td>进入模型</td><td>CPU 准备批次、提交执行。NPU 可能已经为占位输入做了前面几层的计算。</td><td>这些工作占用资源。与 DP0 的准备阶段重叠时，未必延长这一轮。</td></tr>
+<tr><td>分发与合并</td><td>即使 D 不发出，DP1 仍需参与这条路径的通信，可能在等对端。</td><td>通信区间长，可能是对端来得晚，也可能是数据传输耗时。要对齐两张卡的时间线。</td></tr>
+<tr><td>专家计算</td><td>如果收到了 A，E383 算出一份贡献，再交还 DP0。</td><td>这部分直接服务真实请求。只看外层的 dummy 标记，会把有用的计算也算成浪费。</td></tr>
+</tbody></table></div>
+<details><summary>跟源码确认，空跑为什么会进入模型？</summary>
+<p>从<a href="#idle">昇腾 Worker 的调用</a>进入 Runner。<code>super()._dummy_run</code> 表示继续调用父类实现。看传下去的长度和 <code>skip_attn</code>，再找 vLLM 怎样把模拟批次交给模型。</p>
+<!--LOCAL:idlesuper-->
+<p>下面两处取自 vLLM <code>da4e20a293</code>。第一处以 <code>dummy_run=True</code> 进入 <code>execute_model</code>。第二处只截取 eager 分支，最终调用模型。图回放路径要另查。单看这些调用可以确认执行路径，不能推算实际耗时。</p>
+<!--LOCAL:idlemodel--><!--LOCAL:idleeager-->
+</details>
+<h3>怎么判断空跑有没有引起性能劣化？</h3>
+<p>找一条真实请求，从它等的结果往回追。<b>一串前后依赖、决定结果最早何时能出来的工作，叫关键路径。</b>如果 A 等 DP1 导致 E383 更晚返回，而且后续计算没能把这段等待盖住，用户才可能看到更慢的输出。</p>
+<ul><li><b>首个 token 更晚。</b>如果等待发生在首个输出之前，可能推高首个输出延迟（TTFT）。例如，新请求在本轮执行期间到达，如果调度器要等本轮结束才能接收它，排队时间就可能变长。异步执行时要检查调度和计算有没有重叠。</li>
+<li><b>回答中途停顿。</b>如果等待发生在解码途中，可能拉长相邻输出 token 的间隔（ITL）。少数轮次特别慢时，平均值容易掩盖停顿。</li>
+<li><b>单位时间完成的工作减少。</b>持续有真实请求待处理时，如果额外工作反复占用已经繁忙的计算或通信资源，系统每秒生成的有效 token 数可能下降。统计时只数实际输出。</li></ul>
+<aside><b>读时间线时先问三件事。</b>这一轮是运行时空跑，还是预热或图捕获？DP1 实际收了多少真实专家任务？DP0 的下一步在等谁？只数空跑次数或把两张卡的时长相加，都算不出用户多等了多久。可对照<a href="@page(metrics)#clock">请求的时间线</a>区分首个输出和后续输出。</aside>
+<p>刚才我们跟踪了 A 的一个分支。如果 DP0 的两行都选中 E383，返回时怎么分清？<a href="#keys">接下来增加一行 B</a>，看分发时需要记下什么。</p>
+
 <!--LESSON keys 分发存了什么-->
 <h2>两行都去了 E383，DP1 怎么记住各自的来处？</h2>
 <p class="lead">给 DP0 再加一行 B。假如只告诉 DP1 “E383 算了两行，都要送回 DP0”，它仍然不知道哪份给 A、哪份给 B。<b>分发时就要保留每份特征与原输入位置的对应关系。</b>专家算完，Combine 会沿着这层关系把结果送回去。</p>
-<p>沿用上讲的两卡例子。DP0 对应专家组的 rank 0，DP1 对应 rank 1，C 仍走自己的六个分支。下面只画 DP0 的 A、B 两行。每行选 6 位专家，列表里每个位置叫一个分支。下面只追踪 E383 这一支。</p>
+<p>回到<a href="#join">两端都有请求的例子</a>。DP0 对应专家组的 rank 0，DP1 对应 rank 1，C 仍走自己的六个分支。下面只画 DP0 的 A、B 两行。每行选 6 位专家，列表里每个位置叫一个分支。下面只追踪 E383 这一支。</p>
 <div class="table"><table><thead><tr><th>DP0 的原输入</th><th>依次选中的 6 位专家</th><th>E383 的分支下标</th><th>这一支的权重</th></tr></thead><tbody>
 <tr><td>A · 第 0 行</td><td>3　17　50　96　100　<b>383</b></td><td>5（第六个）</td><td>0.06</td></tr>
 <tr><td>B · 第 1 行</td><td>8　<b>383</b>　19　54　98　101</td><td>1（第二个）</td><td>0.25</td></tr>

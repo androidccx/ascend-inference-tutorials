@@ -112,6 +112,7 @@ with sync_playwright() as p:
             ('EP','deepseek-v41-ep.html'),('MoE','deepseek-v41-moe.html'),
             ('page','#pages'), ('Engram','#weights'),('NPU','deepseek-v41-npu.html'),
             ('ACL Graph','deepseek-v41-graph.html'),('DP1 Dispatch','#keys'),('DP1 AllReduce','#meta'),
+            ('DP 空跑','#idle'), ('is_padding','#rows'), ('性能劣化','#idlecost'),
             ('Combine','#slots'), ('DP1 EP','#join'), ('池化 论文','#beyond')
         ]:
             page.fill('#lookup', phrase)

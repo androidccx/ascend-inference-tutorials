@@ -1483,5 +1483,176 @@
     1032,
     "V4.1 的这个注意力模块直接读自己的后端配置。",
     "use_flashmla = vllm_config.attention_config.backend is AttentionBackendEnum.FLASHMLA_MEGA_ATTN_DSV41\nif use_flashmla:\n    from vllm_ascend.attention.dsa_v41_flashmla import AscendDSAV41FlashMLAImpl, validate_flashmla_config\n    from vllm_ascend.attention.dsa_v41_flashmla_metadata import FlashMLALongCacheLayer\n\n    long_cache_cls = FlashMLALongCacheLayer\n    prefill_workspace = validate_flashmla_config(vllm_config, config)\n    impl_class = AscendDSAV41FlashMLAImpl\nelse:\n    from vllm_ascend.attention.context_parallel.dsa_v41_cp import get_v41_cp_classes\n\n    impl_class = get_v41_cp_classes()[1]\n    long_cache_cls = DeepseekV41CacheLayer"
+  ],
+  "idleengine": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/engine/core.py",
+    2993,
+    3002,
+    "请求仍在等待远端 KV 时，可能有未完成请求，却没有实际运行的批次。",
+    "local_unfinished_reqs = self.scheduler.has_unfinished_requests()\nif not executed:\n    if not local_unfinished_reqs and not self.engines_running:\n        # All engines are idle.\n        continue\n\n    # Execute a dummy pass when no ready requests ran, unless the\n    # engine is sleeping.\n    elif not self.model_executor.is_sleeping:\n        self.execute_dummy_batch()"
+  ],
+  "idletokens": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/worker/worker.py",
+    1631,
+    1644,
+    "取一次解码使用的查询长度。即便没有本地真实请求，占位长度也可以大于零。",
+    "num_tokens = self.model_runner.decode_query_len\n# Idle DP worker RPCs also need the current config for replay metadata.\nwith set_current_vllm_config(self.vllm_config):\n    # The dummy forward still dispatches the tokens the busy ranks\n    # sent; its experts execute them and the operator counts them.\n    # Keeping the record gate alive feeds that load to the\n    # rearrangement instead of treating the idle replicas as empty.\n    self.model_runner._dummy_run(\n        num_tokens,\n        uniform_decode=True,\n        is_idle_dp=True,\n        num_active_loras=0,\n        **({} if vllm_version_is(\"0.35.0\") else {\"allow_skip_drafts\": True}),\n    )"
+  ],
+  "idlerecord": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/worker/v2/model_runner.py",
+    1464,
+    1467,
+    "空闲端也可能算真实专家。为负载均衡保留这部分计数。",
+    "# An idle DP lockstep forward must keep recording: its experts\n# execute the tokens the other ranks dispatched, and gate-clearing\n# the forward would drop exactly that load from the rearrangement.\nrecording_ctx = self.eplb.idle_dummy_recording() if is_idle_dp else nullcontext()"
+  ],
+  "realpadding": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/worker/v2/model_runner.py",
+    1080,
+    1085,
+    "真实批次中，原有的行数和补齐后的行数可以不同。",
+    "def prepare_padding_mask(self, num_tokens: int, num_tokens_after_padding: int) -> torch.Tensor:\n    # EPLB and decoder replay also consume validity when MoE padding skipping is off.\n    mask = self.input_buffers.is_padding[:num_tokens_after_padding]\n    mask[:num_tokens].fill_(False)\n    mask[num_tokens:].fill_(True)\n    return mask"
+  ],
+  "batchpatch": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/patch/worker/patch_input_batch.py",
+    22,
+    27,
+    "这里导入 vLLM 的执行模块，随后修改模块中指向批次类的名字。",
+    "from vllm.v1.worker.gpu import cudagraph_utils, model_runner\n\nfrom vllm_ascend.worker.v2.input_batch import AscendInputBatch\n\ncudagraph_utils.InputBatch = AscendInputBatch\nmodel_runner.InputBatch = AscendInputBatch"
+  ],
+  "ascbatchsig": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/worker/v2/input_batch.py",
+    106,
+    116,
+    "检查这个方法接受哪些具名参数。此版本没有接收其余参数的 **kwargs。",
+    "@classmethod\ndef make_dummy(\n    cls,\n    num_reqs: int,\n    num_tokens: int,\n    input_buffers: InputBuffers,\n    max_query_len: int | None = None,\n    is_padding: bool = True,\n    uniform_token_count: int | None = None,\n    is_prefill: bool = False,\n) -> \"AscendInputBatch\":"
+  ],
+  "batchkwarg": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/worker/gpu/model_runner.py",
+    2136,
+    2141,
+    "新旧两个快照都将性能分析标志取反。",
+    "    is_padding=not is_profile,\n    # Only PCP memory profiling without MoE token gathering needs\n    # fresh prefills so each rank profiles its own token shard.\n    is_prefill=partition_profile,\n    num_reqs_after_padding=batch_desc.num_reqs,\n)"
+  ],
+  "dummyrows": [
+    "vllm",
+    "da4e20a293",
+    "vllm/v1/worker/gpu/input_batch.py",
+    199,
+    203,
+    "这里先把词元编号和位置清零，不能靠零值识别占位行。",
+    "input_ids = input_buffers.input_ids[:num_tokens_after_padding].zero_()\npositions = input_buffers.positions[:num_tokens_after_padding].zero_()\n\ninput_buffers.is_padding[:num_tokens_after_padding].fill_(is_padding)\nis_padding = input_buffers.is_padding[:num_tokens_after_padding]"
+  ],
+  "dummyflag": [
+    "vllm",
+    "da4e20a293",
+    "vllm/v1/worker/gpu/model_runner.py",
+    2120,
+    2140,
+    "进入模拟批次分支。上层空闲 Worker 用这条路径构造占位输入。",
+    "input_batch = InputBatch.make_dummy(\n    dummy_num_reqs,\n    batch_desc.num_tokens,\n    self.input_buffers,\n    max_query_len=batch_desc.max_query_len,\n    uniform_token_count=(\n        dp_sync_state.uniform_token_count\n        if dp_sync_state is not None\n        else (\n            uniform_tok_count\n            if batch_desc.cg_mode != CUDAGraphMode.PIECEWISE\n            else None\n        )\n    ),\n    # Profiling and warmup must route the dummy tokens to experts\n    # so MoE memory is measured and MoE kernels are exercised.\n    is_padding=not is_profile,\n    # Only PCP memory profiling without MoE token gathering needs\n    # fresh prefills so each rank profiles its own token shard.\n    is_prefill=partition_profile,\n)"
+  ],
+  "asctobase": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/worker/v2/input_batch.py",
+    128,
+    139,
+    "昇腾批次类内部继续调用 vLLM 的原始批次类。",
+    "input_batch = InputBatch.make_dummy(\n    num_reqs,\n    num_tokens,\n    input_buffers,\n    max_query_len=max_query_len,\n    is_padding=is_padding,\n    **(\n        {}\n        if vllm_version_is(\"0.35.0\")\n        else {\"uniform_token_count\": uniform_token_count, \"is_prefill\": is_prefill}\n    ),\n)"
+  ],
+  "rowcontext": [
+    "vllm",
+    "da4e20a293",
+    "vllm/v1/worker/gpu/model_runner.py",
+    2323,
+    2335,
+    "以直接执行模型的分支为例。建立这次前向的上下文，下面各层可从中读到标记。",
+    "with set_forward_context(\n    attn_metadata,\n    self.vllm_config,\n    num_tokens=input_batch.num_tokens_after_padding,\n    cudagraph_runtime_mode=batch_desc.cg_mode,\n    num_tokens_across_dp=dp_sync_state\n    and dp_sync_state.num_tokens_across_dp,\n    batch_descriptor=batch_descriptor,\n    ubatch_slices=ubatch_slices,\n    slot_mapping=slot_mappings_by_layer,\n    skip_compiled=skip_compiled,\n    is_padding=input_batch.is_padding,\n):"
+  ],
+  "basebits": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/platform.py",
+    781,
+    791,
+    "此处 num_tokens 已可能包括图补齐或 dummy 行。",
+    "mc2_mask = None\npadded_num_tokens = None\nif num_tokens is not None:\n    num_actual_tokens = num_tokens\n    # NOTE: token num which need to pad to when mc2\n    padded_num_tokens = math.ceil(max_tokens_across_dp / tp_world_size) * tp_world_size\n    reserved_mc2_mask = get_mc2_mask()\n    if reserved_mc2_mask is not None:\n        mc2_mask = reserved_mc2_mask[:padded_num_tokens]\n        mc2_mask[:num_actual_tokens] = True\n        mc2_mask[num_actual_tokens:] = False"
+  ],
+  "paddinggate": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/prepare_finalize.py",
+    270,
+    275,
+    "开关关闭或没有可用上下文时，保留原来的通信掩码。",
+    "if not vllm_envs.VLLM_MOE_SKIP_PADDING or not is_forward_context_available():\n    return mc2_mask\nforward_context = get_forward_context()\nis_padding = forward_context.is_padding\nif is_padding is None or _EXTRA_CTX.in_profile_run or self.moe_config.pcp_size > 1:\n    return mc2_mask"
+  ],
+  "rowprepared": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/prepare_finalize.py",
+    378,
+    387,
+    "拿到可用的通信掩码才会尝试过滤本地占位。",
+    "if mc2_mask is not None:\n    mc2_mask = self._mask_runner_padding(mc2_mask)\n\nreturn MoEPrepareOutput(\n    hidden_states=hidden_states,\n    router_logits=router_logits,\n    mc2_mask=mc2_mask,\n    padded_hidden_states_shape=padded_hidden_states_shape,\n    pertoken_scale=None,\n)"
+  ],
+  "rowvalid": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/prepare_finalize.py",
+    303,
+    316,
+    "这是未替换 AllReduce 的分支。前面的另一条分支处理序列并行切片。",
+    "else:\n    if is_padding.shape[0] != self.num_tokens:\n        return mc2_mask\n    pad_size = _EXTRA_CTX.padded_num_tokens - self.num_tokens\n    valid = nn.functional.pad(~is_padding, (0, pad_size), value=True)\n    if self.tp_size > 1:\n        valid = torch.tensor_split(valid, self.tp_size, dim=0)[self.tp_rank]\n    if valid.shape[0] != mask_len:\n        return mc2_mask\n\n# Never write into mc2_mask: it views the reserved buffer.\nmasked = mc2_mask & valid\ncache[key] = masked\nreturn masked"
+  ],
+  "mc2mode": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/token_dispatcher.py",
+    144,
+    152,
+    "这里结合跨 DP 的同步策略和输出层要求，决定使用哪一种批次模式。",
+    "# When allreduce across DP is not skipped, tokens are uniform across ranks:\n# use global_bs=0 (uniform mode) and pass mc2_mask.\n# When allreduce is skipped, tokens may differ per rank:\n# use the real global_bs and do NOT pass mc2_mask.\n# Keep the MC2 mode and masks aligned with the V2 runner's LMHead override.\n# TODO: Merge the requires_lmhead_dp_sync interface into\n# should_skip_allreduce_across_dp_group in a future refactor.\nskip_dp_sync = should_skip_allreduce_across_dp_group(vllm_config) and not requires_lmhead_dp_sync(vllm_config)\nself.global_bs = _max_global_bs if skip_dp_sync else 0"
+  ],
+  "idlesuper": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/worker/v2/model_runner.py",
+    1479,
+    1493,
+    "在本轮上下文中执行。记录专家负载的上下文在前面已经选好。",
+    "with (\n    self._runtime_idle_dp_context(is_idle_dp),\n    load_balance_ctx,\n    recording_ctx,\n):\n    output = super()._dummy_run(\n        num_tokens,\n        *args,\n        skip_attn=skip_attn,\n        uniform_decode=uniform_decode,\n        context_len=context_len,\n        skip_eplb=True,\n        is_profile=is_profile,\n        **kwargs,\n    )"
+  ],
+  "idlemodel": [
+    "vllm",
+    "da4e20a293",
+    "vllm/v1/worker/gpu/model_runner.py",
+    1059,
+    1070,
+    "即使没有本地真实输入，模拟批次也会进入模型执行入口。",
+    "# Execute the model.\nself.execute_model(\n    dummy_scheduler_output,\n    intermediate_tensors=intermediate_tensors,\n    dummy_run=True,\n    skip_attn_for_dummy_run=skip_attn,\n    is_profile=is_profile,\n    context_len=context_len,\n    num_dummy_reqs=num_reqs if requested_num_reqs else None,\n    valid_dummy_state_slots=valid_dummy_state_slots,\n    randomize_inputs=randomize_inputs,\n)"
+  ],
+  "idleeager": [
+    "vllm",
+    "da4e20a293",
+    "vllm/v1/worker/gpu/model_runner.py",
+    2352,
+    2354,
+    "前面的分支分别处理其他模式。这里只追踪直接执行这一条路。",
+    "else:\n    # Eager (NONE): call the raw model directly.\n    model_output = self.model(**model_inputs)"
   ]
 }

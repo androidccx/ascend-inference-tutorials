@@ -30,3 +30,19 @@
  choices('returnOrder',first,n=>{first=n;render()})
  choices('returnPair',swapped,n=>{swapped=n;render()})
 })()
+
+// 同一层只改变两件事。C 决定本端能发几行，A 的最后一支决定跨卡任务数。
+;(()=>{
+ let local=0,cross=1
+ function showRows(){
+  const own=local*6,received=own+cross
+  // C 的六支都在卡 1。占位 D 不进入专家，仍要参加本轮通信。
+  const why=cross?'E383 收到来自 DP0 的 A，算完后将贡献送回 DP0。':
+   (local?'卡 1 只处理 C 的六个分支，E383 没有收到 A。':'这一层卡 1 没有收到真实专家任务。两端仍进入分发，其他层的路由还会重新选择。')
+  $('rowOut').innerHTML='<div class="ribbon"><div><b>DP1 本地行 '+(local?'C':'D')+'</b>is_padding = '+(1-local)+'<small>x_active_mask = '+local+'</small></div>'+
+   '<div><b>卡 1 收到 '+received+' 份</b>来自 C 的 '+own+' 份<small>来自 A 的 '+cross+' 份</small></div>'+
+   '<div><b>核对两卡总数</b>卡 0 有 '+(6-cross)+' 份<small>'+(6-cross)+' ＋ '+received+' ＝ '+(6+own)+' 份</small></div></div><p>'+why+'</p>'
+ }
+ choices('rowLocal',local,n=>{local=n;showRows()})
+ choices('rowExpert',cross,n=>{cross=n;showRows()})
+})()

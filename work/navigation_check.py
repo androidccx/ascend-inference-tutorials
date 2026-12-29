@@ -13,5 +13,5 @@ def discover_courses(page):
         lessons.extend(page.eval_on_selector_all('.lesson', 'els=>els.map(e=>e.href)'))
         count += page.locator('.practice fieldset').count()
     assert len(courses) == len(set(url for _, url in courses)) == 23
-    assert len(set(lessons)) == len(lessons) == count == 106
+    assert len(set(lessons)) == len(lessons) == count == 109
     return courses

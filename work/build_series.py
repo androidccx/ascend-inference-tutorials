@@ -136,6 +136,8 @@ for i,k in enumerate(order):
     if k in volumes:
         subtitle=('DeepInfra <span>×</span> vLLM-Ascend' if k=='arch' else 'vLLM <span>×</span> vLLM-Ascend')
         version='公开源码　·　vLLM b279cf7c　·　vLLM-Ascend 34b9007cd<br>源码链接标明仓库与版本。动画和手算示例用于讲解原理。'
+        if k=='dp':
+            version=version.replace('vLLM b279cf7c','vLLM b279cf7c / da4e20a293')
         if k in ('reader','bridge','forward','dp'):
             subtitle='DeepSeek-V4.1-Flash <span>×</span> vLLM <span>×</span> vLLM-Ascend'
         if k in folders:

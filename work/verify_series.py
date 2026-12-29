@@ -45,6 +45,16 @@ with sync_playwright() as pl:
             assert t.is_disabled('#traceBack')==(i==0)
             assert t.is_disabled('#traceNext')==(i==8)
     if key=='dp':
+        # 分别切换本地输入和远端专家，核对发送掩码与收到的真实任务是否相互独立。
+        for local in (1,0):
+            t.click(f'#rowLocal button[value="{local}"]')
+            for cross in (0,1):
+                t.click(f'#rowExpert button[value="{cross}"]')
+                assert t.locator('#rowExpert [aria-pressed=true]').get_attribute('value')==str(cross)
+                out=t.inner_text('#rowOut')
+                assert f'is_padding = {1-local}' in out and f'x_active_mask = {local}' in out
+                assert f'卡 1 收到 {6*local+cross} 份' in out
+                assert f'{6-cross} ＋ {6*local+cross} ＝ {6+6*local} 份' in out
         # 两种到达顺序的落点一致。只交换数据、不带走索引时，计数不变但结果出错。
         for order in (0,1):
             t.click(f'#returnOrder button[value="{order}"]')
@@ -295,7 +305,7 @@ with sync_playwright() as pl:
     quiz=t.locator('#quiz-'+key)
     quiz.locator('form').wait_for(state='visible')
     quiz.locator('[type=submit]').click()
-    answers={'forward':[1,0,2,1,2],'dp':[0,2,1,2,0,1,2,0,1],'bridge':[1,0,2,1,0,2,1,2,0],'reader':[1,2,0,1,2,0,1,2,0,1,2,0],'schedule':[1,2,0],'sample':[2,0,1],'metrics':[1,0,2],'tp':[1,2,0],'arch':[1,0,2,1],'pd':[1,0,2],'apc':[0,2,1],'pooling':[1,0,2,1],'embed':[0,1,2],'kv':[1,0,2,1,2,1,0,2,1],'eplb':[0,1,2,0],'ep':[2,0,1],'pp':[1,2,0],'moe':[1,2,0],'dspark':[2,1,0,2],'graph':[2,1,2,0],'op':[1,1,0,2],'fusion':[0,2,1,0],'npu':[1,0,1,2]}[key]
+    answers={'forward':[1,0,2,1,2],'dp':[0,2,1,2,0,1,0,2,1,2,0,1],'bridge':[1,0,2,1,0,2,1,2,0],'reader':[1,2,0,1,2,0,1,2,0,1,2,0],'schedule':[1,2,0],'sample':[2,0,1],'metrics':[1,0,2],'tp':[1,2,0],'arch':[1,0,2,1],'pd':[1,0,2],'apc':[0,2,1],'pooling':[1,0,2,1],'embed':[0,1,2],'kv':[1,0,2,1,2,1,0,2,1],'eplb':[0,1,2,0],'ep':[2,0,1],'pp':[1,2,0],'moe':[1,2,0],'dspark':[2,1,0,2],'graph':[2,1,2,0],'op':[1,1,0,2],'fusion':[0,2,1,0],'npu':[1,0,1,2]}[key]
     for i,n in enumerate(answers):
         quiz.locator(f'input[name=q{i}][value="{n}"]').check()
     quiz.locator('[type=submit]').click()

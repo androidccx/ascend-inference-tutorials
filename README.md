@@ -13,9 +13,11 @@
 
 从首页进入 **01 请求入门**，点击「测量首字延迟 TTFT」。试着给四次输出标上到达时间。如果它们分别在发送后的第 80、100、120 和 140 毫秒到达，每次只收到一个 token，开头等了 80 毫秒，后面三个间隔平均是 20 毫秒。接下来再去查谁在排队、谁在计算、谁选出了下一个词。
 
-每个方向的目录都标出了初读路线。读完一讲，沿「初读」链接继续。第一遍共 33 讲，读完可以回目录选做练习，或按需要打开进阶内容。完整资料共 23 个系列、106 讲、53 段动画和 106 道目录练习。模型内部另有 Qwen3-8B 缓存加练，共 18 题。
+每个方向的目录都标出了初读路线。读完一讲，沿「初读」链接继续。第一遍共 33 讲，读完可以回目录选做练习，或按需要打开进阶内容。完整资料共 23 个系列、109 讲、56 段动画和 109 道目录练习。模型内部另有 Qwen3-8B 缓存加练，共 18 题。
 
-例如，打开 [DP · Combine 怎样回到原位](https://androidccx.github.io/ascend-inference-tutorials/inference-dp.html#slots)，交换专家结果的到达顺序，看看两行输入如何各自取回结果。课程中的源码节选可回到公开仓库核对。手算数字和浏览器动画用于演示原理。
+想弄懂 DP 空跑，可以从 [DP1 没有本地请求，为什么还要进入前向](https://androidccx.github.io/ascend-inference-tutorials/inference-dp.html#idle) 开始，动手切换 [占位行和真实行](https://androidccx.github.io/ascend-inference-tutorials/inference-dp.html#rows)，再看 [什么时候会拖慢推理](https://androidccx.github.io/ascend-inference-tutorials/inference-dp.html#idlecost)。离线阅读时，在「05 多卡分工」的 DP 目录中也能找到这三讲。
+
+继续打开 [DP · Combine 怎样回到原位](https://androidccx.github.io/ascend-inference-tutorials/inference-dp.html#slots)，交换专家结果的到达顺序，看看两行输入如何各自取回结果。课程中的源码节选可回到公开仓库核对。手算数字和浏览器动画用于演示原理。
 
 | 顺序 | 学习方向 | 读完能解决的问题 |
 | --- | --- | --- |

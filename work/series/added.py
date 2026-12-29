@@ -78,6 +78,9 @@ public_revisions = {
 
 def public_source(repo, rev):
     slug, commit = public_revisions[repo]
+    # DP 讲义还对照了 make_dummy 接口变更前的 vLLM 公开提交。
+    if repo == 'vllm' and rev == 'da4e20a293':
+        commit = 'da4e20a293575bcde15a98105928160a140f5a7a'
     if len(rev) < 7 or not commit.startswith(rev):
         raise ValueError(f'请核对公开来源 {repo} {rev}')
     return slug, commit

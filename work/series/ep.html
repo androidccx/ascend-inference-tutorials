@@ -8,7 +8,7 @@
 <p>按连续编号均分 384 个路由专家，不加冗余副本。当前 token 从 rank 0 出发。只画有任务的卡，未选中的卡仍持有专家权重。</p>
 <div class="choices" id="epSizes"><button value="1">EP 1</button><button value="2">EP 2</button><button value="4">EP 4</button><button value="8">EP 8</button><button value="16">EP 16</button></div>
 <div id="epMap" aria-live="polite"></div></div>
-<aside>切到 EP 2，追踪交给卡 1 上 E383 的那一行。沿着<a href="@page(dp)#join">两张卡怎样分配专家任务</a>和<a href="@page(dp)#slots">两个 token 怎样分别取回结果</a>继续读。需要定位调用顺序，可以回看<a href="@page(forward)#route">路由在 forward 里的位置</a>。</aside>
+<aside>切到 EP 2，追踪交给卡 1 上 E383 的那一行。沿着<a href="@page(dp)#join">两张卡怎样分配专家任务</a>和<a href="@page(dp)#slots">两个 token 怎样分别取回结果</a>继续读。如果卡 1 没有本地请求，看<a href="@page(dp)#idle">为什么还要一起进入前向</a>。需要定位调用顺序，可以回看<a href="@page(forward)#route">路由在 forward 里的位置</a>。</aside>
 <!--LESSON dispatch 追踪往返-->
 <h2>输入只有一行，出发后怎么再合回来？</h2>
 <p>切到 EP 8。编号 96 和 100 都在 rank 2。对同一个 token，这张卡有两份专家计算任务。回传时必须能认出两份结果都属于原来那一行。</p>

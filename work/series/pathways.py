@@ -22,7 +22,7 @@ first_reads={
  'device':([('npu','inside'),('npu','gemm'),('op','oneline'),('op','numbers'),('fusion','traffic'),('graph','record')],
            '能区分三种耗时来源，分别是搬数据、做计算、提交任务。再回到方向 02，沿一个算子查清 vLLM 怎样调用昇腾实现。',[('bridge','discovery'),('bridge','dispatch')]),
  'parallel':([('pp','pp'),('tp','split'),('ep','ep'),('ep','dispatch'),('dp','join')],
-             '能解释 两张卡各接一行输入时，为什么会分别收到 5 份和 7 份专家任务，以及结果怎样回到原来的 token。',[('dp','keys'),('dp','slots'),('eplb','eplb')]),
+             '能解释 两张卡各接一行输入时，为什么会分别收到 5 份和 7 份专家任务，以及结果怎样回到原来的 token。',[('dp','idle'),('dp','rows'),('dp','idlecost'),('dp','keys'),('dp','slots'),('eplb','eplb')]),
  'pooling':([('apc','chain'),('apc','limit'),('pooling','share'),('pooling','profit')],
             '给出共同前缀长度和块长，能算出完整块数，并比较读回这些块和重新计算的时间。',[('pooling','io'),('pooling','beyond')]),
  'architecture':([('pd','split'),('arch','surface'),('arch','stack'),('arch','verify')],
