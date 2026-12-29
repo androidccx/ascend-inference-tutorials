@@ -1,0 +1,118 @@
+/* 总览把七个入口按问题列出，具体讲目与答题区只出现在子目录。 */
+.atlas-home #directory{display:block;max-width:1030px;margin:auto}
+.atlas-home .launch a{padding-inline:15px}
+.journey{display:grid;grid-template-columns:38px 140px minmax(0,1fr) 124px 100px;align-items:center;gap:17px;padding:22px 14px;border-bottom:1px solid #d8d5c5;color:var(--ink)}
+.journey:hover{background:#fffdf5}
+.journey i{font:italic 20px Georgia;color:#a04428}
+.journey b{font:700 21px var(--serif);color:var(--pine)}
+.journey span{font-size:16px}
+.journey small{line-height:1.7;color:#526960}
+.journey span small{margin-top:3px;color:#617469}
+.journey em{font-style:normal;color:var(--teal);font-size:15px;text-align:right}
+.atlas-home #tour,.atlas-home #future{max-width:970px;margin-inline:auto}
+.atlas-sub{--bar:61px}
+/* 初读只列必要的几讲，保留下面的完整目录供随时查阅。 */
+.first-read{margin:0 0 20px;border-left:3px solid #aa7242;padding:15px 18px;background:#f5eddb;scroll-margin-top:calc(var(--bar) + 18px);font-size:15px;line-height:1.75}
+.first-read p{font-size:inherit;line-height:inherit;margin:10px 0 0;color:#425c54}
+.first-read b{color:#874423}
+.first-read div{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 15px}
+.first-read a{color:var(--pine);text-decoration:underline;text-underline-offset:4px;text-decoration-color:#a6b5a5;overflow-wrap:anywhere}
+.first-read a:hover{color:var(--red);text-decoration-color:currentColor}
+.first-read .picks{counter-reset:pick}
+.picks a:before{counter-increment:pick;content:counter(pick,decimal-leading-zero);display:inline-block;margin-right:6px;font:italic 15px Georgia;color:#965334}
+.first-read .deeper{border-top:1px solid #ddd0b8;margin-top:10px;padding-top:9px}
+@media(max-width:560px){.first-read div{display:grid;gap:7px}.first-read{padding:12px 14px}}
+.dir-head{position:relative;isolation:isolate;background:#f6ebd5}
+.dir-head .frame{padding-block:32px 38px}
+.dir-head #riverArt .scene{width:66%;height:130%;top:-14%}
+.dir-head #riverArt:after{background:linear-gradient(90deg,#f8eed9 34%,#f9eedce8 42%,#f9efdc99 53%,transparent 76%)}
+.dir-head h1{font-size:clamp(37px,4.3vw,61px);margin:7px 0;letter-spacing:.05em}
+.dir-head p{margin:0;font-size:18px;max-width:50%;font-weight:500;line-height:1.65}
+.dir-tabs{position:sticky;top:0;z-index:6;background:#153f3d}
+.dir-tabs .frame,.dir-tabs a,.dir-end,.extra-kv,.grade-actions,.practice summary{display:flex;align-items:center}
+.dir-tabs .frame{gap:24px;height:var(--bar)}
+.dir-tabs a{height:100%;color:#f3efde;gap:8px;border-bottom:3px solid transparent;padding:4px 8px 0;font-size:16px}
+.dir-tabs small{color:inherit;display:inline;font:italic 16px Georgia}
+.dir-tabs a:hover,.dir-tabs a.chosen{color:#ffe3a1;border-color:#d8ae66}
+.dir-tabs #fold{margin-left:auto;font-size:14px;padding:5px 13px;color:#fff5d8;border-color:#a5baa67a;background:transparent}
+.dir-tabs a:last-child{font-size:20px}
+.dir-end,.extra-kv{justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:15px}
+.dir-end{margin-top:44px;border-top:1px solid #c5cabc;padding:22px 0 0}
+.atlas-sub .book .volume:after{display:none}
+.atlas-sub .bookline{gap:8px 18px}
+.atlas-sub .aux a{padding-block:4px;font-size:14px;color:var(--teal);white-space:nowrap}
+.atlas-sub .aux a:hover{color:var(--red);text-decoration:underline}
+.atlas-sub .aux .readbook{font-weight:bold}
+.atlas-sub .aux .practice-link{color:#993f27}
+.atlas-sub :is(.practice,#exercises){scroll-margin-top:calc(var(--bar) + 18px)}
+.practice{border:1px solid #ced4c4;border-radius:6px;background:#fffdf5;margin:13px 0;padding:0;overflow:hidden}
+.practice :is(input,button,a){scroll-margin-block:calc(var(--bar) + 15px)}
+.practice[open]{border-color:#9eb6a6}
+.practice summary{list-style:none;gap:14px;cursor:pointer;color:var(--pine);font-weight:600;line-height:1.6;padding:18px 22px}
+.practice summary::-webkit-details-marker{display:none}
+.practice summary:hover,.practice[open] summary{background:#e7eee2}
+.practice summary:focus-visible{outline-offset:-3px}
+.practice summary small{margin-left:auto;color:#516458;white-space:nowrap}
+.practice summary em{color:#993c23;white-space:nowrap;font-size:14px;font-weight:500;font-style:normal}
+.practice summary:after{content:'＋';color:#916037;font-size:19px}
+.practice[open] summary:after{content:'−'}
+.practice[open] summary em{display:none}
+.practice form{padding:5px clamp(14px,2.2vw,28px) 24px}
+.practice legend{max-width:100%;line-height:1.65;padding-inline:5px}
+.practice fieldset label{border-radius:3px;font-size:16px}
+.practice input[type=radio]{margin:0 5px 0 1px}
+.explain,.grade:not(:empty){margin:12px 0 0;padding:12px 15px;background:#e8f0e6;color:var(--pine);border-radius:4px;font-size:15px;line-height:1.8}
+.explain.miss{background:#f9ecdf;color:#723e2a}
+.explain b{color:inherit}
+.explain a{display:inline-block;font-weight:600;text-decoration:underline;margin-left:8px}
+.grade-actions{flex-wrap:wrap;gap:10px}
+.grade-actions button,.grade-actions a{font-size:15px;padding:9px 15px}
+.grade-actions a{margin-left:auto}
+.extra-kv{padding:16px 22px;border:1px solid #d4bb90;background:#fcf0d7;border-radius:6px;color:#8e452c}
+.extra-kv span:first-child{font-weight:600;font-size:17px}
+@media(max-width:960px){
+ .journey{grid-template-columns:30px 114px minmax(0,1fr) 98px;gap:12px}
+ .journey>small{display:none}
+ .journey b{font-size:19px}
+ .atlas-home .launch a{padding-inline:10px}
+ .dir-head p{max-width:55%;font-size:16px}
+ .dir-head .frame{padding-block:25px}
+ .atlas-sub .rail a[aria-current]{color:#fff6e1;background:var(--pine)}
+}
+@media(max-width:740px){
+ .atlas-sub{--bar:54px}
+ .atlas-home .chapterhead small{font-size:12px;white-space:normal}
+ .journey{grid-template-columns:24px 1fr auto;gap:7px 9px;padding:17px 2px}
+ .journey em{grid-area:1/3;font-size:13px}
+ .journey span{grid-area:2/2/3/-1;font-size:15px}
+ .journey span small{font-size:13px}
+ .dir-tabs .frame{gap:10px}
+ .dir-tabs a{gap:4px;padding-inline:4px;font-size:14px}
+ .dir-tabs #fold{font-size:13px;padding-inline:7px}
+ .dir-head #riverArt .scene{width:97%;height:80%;top:auto;bottom:0}
+ .dir-head #riverArt:after{background:linear-gradient(100deg,#f8eed9 5%,#f9eedcec 34%,#f9efdc88 64%,transparent),linear-gradient(#f8eed9 21%,transparent 55%)}
+ .dir-head .frame{padding:22px 0 30px}
+ .dir-head .eyebrow{font-size:13px}
+ .dir-head p{font-size:15px;max-width:75%}
+ .atlas-sub .aux{gap:18px}
+ .atlas-sub .chapterhead small{white-space:normal}
+ .practice summary{padding:13px 10px;gap:7px;font-size:15px}
+ .practice summary em,.practice summary small{font-size:13px}
+ .practice form{padding:2px 10px 16px}
+ .practice fieldset{padding:10px;margin:20px 0}
+ .practice fieldset label,.practice legend{font-size:15px}
+ .grade-actions{gap:6px}
+ .grade-actions button,.grade-actions a{font-size:14px;padding:8px 10px}
+ .extra-kv{padding:14px}
+}
+@media(max-width:420px){
+ .atlas-sub .mastlinks a:last-child,.practice summary em{display:none}
+ .dir-tabs .frame{gap:6px}
+ .dir-tabs small{font-size:13px}
+ .dir-tabs a{padding-inline:2px}
+ .atlas-sub .chapterhead h2,.atlas-home .chapterhead h2{font-size:21px;white-space:nowrap}
+ .atlas-sub .aux{gap:12px}
+ .atlas-home .launch{gap:6px}
+ .atlas-home .launch a{padding-inline:8px;font-size:13px}
+ .grade-actions a{margin-left:0}
+}

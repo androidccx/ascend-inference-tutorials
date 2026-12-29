@@ -1,0 +1,48 @@
+<article id="lab">
+<div class="kicker">08　/　换模型练习</div>
+<h2>你接手了一个八层模型，第一版准备改哪里？</h2>
+<p class="lead">下面是一个虚构的教学模型。假设它还没注册，现有通用实现也不支持这道门。昇腾已经能运行这里的普通注意力和逐元素乘法。你的任务是写出最小的改动方案，并算出运行时应该看到的数字。</p>
+<h3>材料一　从配置里摘出这几行</h3>
+<pre>{
+  "architectures": ["GateDemoForCausalLM"],
+  "num_hidden_layers": 8,
+  "hidden_size": 2048,
+  "num_attention_heads": 16,
+  "num_key_value_heads": 4,
+  "head_dim": 128
+}</pre>
+<p><code>architectures</code> 是注册时要匹配的名字。<code>num_hidden_layers</code> 是层数。<code>hidden_size</code> 表示每个位置传给下一层的向量有 2,048 个数。最后三项依次给出查询头数、KV 头数和每个头的宽度。</p>
+<h3>材料二　跟着一个位置读代码</h3>
+<p>下面把原模型一层里的注意力写成伪代码。每个请求的每一层都有自己的历史，保留到请求结束。</p>
+<pre># x 是当前位置的输入。先分别得到这次查询、用来匹配的键和要取回的值。
+q, k, v = q_proj(x), k_proj(x), v_proj(x)
+q, k = add_position(q, k, position)
+
+# 这两行展示原模型怎样处理历史。移植时要判断框架能否代管。
+history.append(k, v)
+result = attend(q, history)
+
+# 根据当前位置的输入调节输出，再变回下一层需要的宽度。
+gate = sigmoid(g_proj(x))
+return o_proj(result * gate)</pre>
+<p>权重清单里，每层都有 <code>q_proj.weight</code>、<code>k_proj.weight</code>、<code>v_proj.weight</code>、<code>g_proj.weight</code> 和 <code>o_proj.weight</code>。新实现把前三项合成一个投影，门投影和输出投影各自独立。</p>
+<h3>材料三　这次运行的条件</h3>
+<p>单卡运行全部 8 层，KV 用 BF16，每个数 2 字节。块长 128，给 KV 的预算为 512 MiB。无额外补齐、压缩、共享、预留或容量覆盖。请求共 129 个位置，它的块表开头是 <code>[3, 9]</code>。</p>
+<form id="transfer" class="box">
+<h3>写下你的判断</h3>
+<p>可以只填一部分，也可以直接看推导。每一项都能单独核对。</p>
+<div id="labFields"></div>
+<button class="action" type="submit">核对并看推导</button> <button type="reset">重新试一次</button>
+<p id="labScore" aria-live="polite"></p>
+</form>
+<details><summary>看一份可以交给同事的适配说明</summary>
+<p><b>模型这边。</b>注册 GateDemoForCausalLM。每层用独立名字创建 vLLM Attention，传入 16 个查询头、4 个 KV 头、头宽 128 和与原模型一致的缩放参数。保留原来的位置计算。用框架的 Attention 替代上面的追加历史和查询两行，避免再维护一份 Python 列表。在输出投影前乘门值。</p>
+<p><b>加载权重。</b>单卡上 Q 的输出宽度为 16 × 128 = 2,048，K 和 V 各为 4 × 128 = 512。合并投影的输出宽度共 3,072。按 2,048、512、512 拆开，逐项与原投影比较。门投影的输出宽度是 2,048，单独加载。</p>
+<p><b>设备这边。</b>沿用普通全注意力规格和已有昇腾算子。检查实际选中的后端、每层张量的维度顺序和精度。预计 1 组，256 个块号，第 129 个位置写入槽 1,152。模型接入后打印实际值核对。</p>
+<p><b>验收。</b>固定相同的输入编号，比较原模型和新实现的每步分数，特别标记换块前后。再交换两个请求的顺序并复用释放的块。记录误差和首个不一致的位置，不能只看最终一句话。</p>
+</details>
+<h3>亲手验证一次“读错了别人的历史”</h3>
+<p>下载 <a href="kv_probe.py" download>带中文注释的 Python 小实验</a>，在文件所在目录运行 <code>python kv_probe.py</code>。只需要 Python 3。为了让普通电脑也能跑，实验缩成一层、4 个查询头、2 个 KV 头，换用块表 <code>[7, 2, 5]</code>。</p>
+<p>先看输出里的 <code>128: 256</code>，表示下标 128 写到槽 256。程序会比较整段重算和分页读取，随后故意把请求 B 的一行给 A 读。最后显示“成功检出”说明这项测试能发现串读。它只模拟读写，不加载真实模型，也不调用昇腾硬件。</p>
+<aside><b>最后试着讲给同事听。</b>如果把门改成每次还要读上一次的门值，原方案哪一条假设失效了？你会为哪个请求、哪一层保留什么，什么时候清空？<a href="#adapt">回看两种门的区别 ↑</a></aside>
+</article>

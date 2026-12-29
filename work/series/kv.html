@@ -1,0 +1,235 @@
+<article id="read">
+<div class="kicker">01　/　从一次对话读懂缓存</div>
+<h2>模型回答问题时，怎样用上前文？</h2>
+<p class="lead">你先告诉模型“小林带了一把蓝色的伞”，接着问“伞是什么颜色的？”要答出“蓝色”，模型得从前文找到跟伞有关的信息。</p>
+<p>模型把文字切成一个个小片段，叫作 <b>token</b>。处理每个片段时，注意力层会算出三种向量。拿刚才的问题来理解它们各自的用途。</p>
+<div class="ribbon"><div><b>Q · 想查什么</b>要找伞的颜色。<small>当前这一步生成查询向量。</small></div><div><b>K · 去哪里找</b>前文哪几处提到了伞？<small>用 Q 和各位置的 K 计算相关性。</small></div><div><b>V · 取回什么</b>取回与“蓝色”有关的信息。<small>按相关性加权汇总各位置的 V。</small></div></div>
+<p>生成下一个 token 时，问题 Q 会变，前文已经算好的 K 和 V 还能继续用。把这些结果存起来，后面直接读取，就省去了重复计算。这份缓存叫 <b>KV Cache</b>。实际保存的形式因模型而异，V4.1 的窗口里每个位置保存一份共享的 KV 向量。</p>
+<h3>为什么旧的 K、V 可以留，旧的 Q 却用不上？</h3>
+<p>假设刚读完“小林带了一把伞”，接下来又读到“出门了”。在这种从左往右读的模型里，算到“伞”时只能看见它和前面的字。即使把整句话重算一遍，“伞”也看不到后面的“出门了”。这叫<b>因果注意力</b>。</p>
+<p>只要模型、前文、位置和可见范围都没变，旧位置的 K、V 就能复用。轮到新位置提问时，用的是它自己的 Q。旧问题的答案也不能照搬，因为新问题关注的地方可能不同。</p>
+<!--FILM:query-->
+<details><summary>把动画里的两次查询写成注意力公式</summary>
+<p>假设只有两个可见位置，把它们的 V 简化成 10 和 2。当前 Q 跟两个 K 比较后，得到 75% 和 25% 的权重。于是取回 10 × 0.75 + 2 × 0.25 = <b>8</b>。换个 Q，假如权重正好反过来，同样两份 V 就得到 <b>4</b>。</p>
+<div class="formula">输出 = softmax(QKᵀ / √d + mask) V</div>
+<p>从括号里往外读。Q 与各个 K 算匹配分，除以每个头的宽度 d 的平方根来控制分数大小。mask 遮住不能看的位置。softmax 把剩下的分数变成合计为 1 的权重。最后按权重取回 V。这是普通单头注意力的简化公式。</p></details>
+<h3>如果对话越来越长，缓存要一直留着吗？</h3>
+<p>先只看 V4.1 第一层（L0）的短期记忆。每次计算，它最多读最近 128 个位置，包含当前正在处理的位置。往前走一步，新位置进入范围，最早的位置就退出。这段随输入移动的读取范围叫<b>滑动窗口</b>。</p>
+<h3>如果“蓝色”已经在 128 个位置以外，模型还能找到它吗？</h3>
+<p>第一层的窗口已经不能直接读到那几个位置，其他层还可能通过长程分支找到线索。V4.1 的 40 层都有窗口，其中一些层还会保留更早的内容，借助索引挑出值得回看的位置。要知道模型到底存了多少东西，先打开配置，找出哪些层写历史、哪些层共用历史、各自要保留多久。</p>
+<div class="box"><h3>第一次打开 config.json</h3>
+<p>先看顶层 <code>architectures</code>，找到模型名 <code>DeepseekV41ForCausalLM</code>。再打开 <code>text_config</code>，第一遍只找三个数。模型有几层？每层最近能看多远？每个头有多宽？长数组先跳过，第二讲会把它画成一排排的层。</p>
+<p>一个“头”就是一组查线索的向量。多个查询头可以共用同一份 K、V。先记下这三个数，看它们分别影响哪一步。</p>
+<div class="ribbon"><div><b>40 层</b><code>num_hidden_layers</code><small>从 L0 数到 L39，逐层查谁写缓存。</small></div><div><b>最近 128 个位置</b><code>sliding_window</code><small>用来判断何时能归还旧块。</small></div><div><b>每头 512 个数</b><code>head_dim</code><small>结合 KV 头数和精度，算一行的字节数。</small></div></div>
+<details><summary>展开原始配置节选和逐项说明</summary>
+<pre id="cfg"></pre>
+<dl>
+<dt>层数和宽度</dt><dd><code>num_hidden_layers</code> 给出 40 层，编号 L0～L39。<code>hidden_size</code> 的 5120 是层间传递的向量宽度。<code>num_attention_heads</code> 的 64 是查询头数。缓存看 <code>num_key_value_heads</code> 和显式的 <code>head_dim</code>，这里是 1 和 512。不能用 5120 ÷ 64 猜出缓存宽度。</dd>
+<dt>保留多久</dt><dd><code>sliding_window</code> 让每层看到最近 128 个位置，称为滑动窗口注意力（SWA）。<code>max_position_embeddings</code> 给出位置范围上限，不能据此假定每个请求一开始就分满 1,048,576 个位置。</dd>
+<dt>如何压缩</dt><dd><code>compress_ratios</code> 按层查。0 表示只有窗口，2 表示长程分支每两个 token 产出一行，1 表示每个 token 一行。这里只取前 40 项，尾部三项不计入主干。</dd>
+<dt>谁提供历史</dt><dd><code>kv_source_layer_ids</code> 列出写长程 KV 的层。<code>index_source_layer_ids</code> 列出重新挑选历史位置的层。<code>index_head_dim</code> 是索引向量宽度。</dd>
+<dt>怎么挑位置</dt><dd><code>candidate_source_layer_id</code> 指向 L20，先按 <code>candidate_block_size</code> 每 8 个位置组成候选块。后续索引源在候选范围内筛选，<code>index_topk</code> 表示最多选 512 个位置。</dd>
+</dl></details>
+<a data-src="cfg">核对官方模型配置 ↗</a></div>
+<h3>第二遍，顺着模型代码找到要存的张量</h3>
+<p>先看文本主路径。<code>embed_tokens</code> 把 token 编号变成向量，<code>layers</code> 逐层加工向量，<code>lm_head</code> 给下一词的候选打分。接下来把视线缩到一个 <code>DeepseekV41DecoderLayer</code>，找到注意力和专家网络两个入口。</p>
+<div class="ribbon"><div><b>L0～1</b>2 层纯窗口<small>只维护最近的上下文。</small></div><div><b>L2～19</b>18 层窗口 + C2<small>长程分支每两步完成一行。</small></div><div><b>L20～39</b>20 层窗口 + C1<small>长程分支每步完成一行。</small></div></div>
+<p><code>self_attn</code> 会查过去的位置，沿这里追缓存。<code>mlp</code> 中的 MoE 为当前 token 选择专家，专家权重占用显存，但不会随对话每增加一个 token 就追加一份专家权重。两者要分别记账。</p>
+<p>再把执行拆成两段。<b>预填充（prefill）</b>批量处理输入，写入第一批历史。<b>解码（decode）</b>继续处理新增的 token，边写边读。第 129 个 token 的例子假设前 128 个位置已经写好，观察接下来的一步。</p>
+<div class="links"><a data-src="model">主干与层列表 ↗</a><a data-src="decoder">单层结构 ↗</a></div>
+<aside><b>这次算哪一套？</b>按 vLLM-Ascend v0.30.0.post2 与 vLLM v0.30.0，取文本主干、非 A5 packed 路径、BF16 窗口和长程 KV。单个 worker 持有完整主干，不切 PP / CP，不启用 DSpark、前缀复用或额外预留。下文是这条路径的教学推算。</aside>
+<p>接下来先在第 2～5 讲算清楚存什么、怎么分、能放多少。<a href="#code">第 6 讲</a>跟着一个地址读源码，<a href="#adapt">第 7 讲</a>把这套方法用到新模型，<a href="#lab">第 8 讲</a>可以独立练习。</p>
+</article>
+<article id="layer">
+<div class="kicker">02　/　从层号还原共享关系</div>
+<h2>L26 想找“蓝色”，为什么要去读 L20 的历史？</h2>
+<p class="lead">假设 L26 想找很早以前提到的伞。它得先知道该查哪几个位置，再去取这些位置的内容。负责挑位置的层叫“选位源”，负责把内容存下来的层叫“KV 源”。这两件事可以由不同的层做。</p>
+<p>下图的 ● 表示写长程 KV 并挑位置，◇ 表示只重新挑位置。按层号从 L26 往回找，最近一次选位在 L24，最近一次写长程 KV 在 L20。所以 L26 沿用 L24 选好的位置，去 L20 的长程缓存里取内容。它还有自己的短期窗口。</p>
+<div class="box">
+<h3>40 层展开图 <small>点任意层看它的读写关系</small></h3>
+<div class="legend"><span>仅窗口</span><span class="c2">C2 · 两个合一</span><span class="c1">C1 · 逐个保存</span><span>● 写入并选位　◇ 只重选位置</span></div>
+<div id="layers"></div>
+<div id="trace" aria-live="polite"></div>
+<div class="choices" id="jump"><button data-go="1">看 L1 纯窗口</button><button data-go="8">看 L8 压缩源</button><button data-go="20">看 L20 候选源</button><button data-go="24">看 L24 重选</button><button data-go="26">回 L26</button></div>
+</div>
+<h3>沿着写入点数一次，得到 51 个缓存规格</h3>
+<p>一个规格（Spec）告诉框架某份数据怎样存、每页有多大、什么时候可以回收。每层有自己的窗口。图中 4 个圆点各存一份长程内容和一份索引。再找其中的 C2 层，它们还要给尚未压完的输入各存一份状态。</p>
+<div class="table"><table><thead><tr><th>跨步保留的内容</th><th>谁写入</th><th>份数</th><th>什么时候能回收</th></tr></thead><tbody>
+<tr><td>短期窗口 <code>swa_cache</code></td><td>每一层</td><td>40</td><td>整页滑出窗口后</td></tr>
+<tr><td>长程内容 <code>long_kv_cache</code></td><td>L2、8、14、20</td><td>4</td><td>随序列增长，留到请求结束</td></tr>
+<tr><td>搜索键 <code>indexer.k_cache</code></td><td>同四个 KV 源</td><td>4</td><td>与对应长程内容一起保留</td></tr>
+<tr><td>压缩状态 <code>state_cache</code></td><td>L2、8、14</td><td>3</td><td>固定环形缓冲，循环写入</td></tr>
+</tbody></table></div>
+<div class="formula">40 个窗口 + 4 份长程内容 + 4 份索引 + 3 份压缩状态 = 51 份规格</div>
+<p><b>为什么有 8 个选位源，却只有 4 份索引 K？</b>索引 K 是用来打分的历史数据，Top-K 是这一步选出的行号。L24 可以拿 L20 的索引 K 重新打分，只把选好的行号交给 L25～27。为它另建整份历史会重复占用显存。</p>
+<div class="links"><a data-src="plan">层角色生成 ↗</a><a data-src="write">源层构造 ↗</a><a data-src="topk">选择和复用 Top-K ↗</a></div>
+<details><summary>代码怎么知道该选 L20 和 L24？</summary>
+<p>框架用同一个函数查两次。第一次传入存内容的层号列表，第二次传入挑位置的层号列表。都以 26 为上限。</p>
+<!--SNIP:lastsource-->
+<p>拿选位源试一遍。从 36 往回，跳过 36、32、28，因为它们还没执行。遇到 24 就停下来。</p></details>
+</article>
+<article id="block">
+<div class="kicker">03　/　区分算法和存储单位</div>
+<h2>block_size 为什么选 128？</h2>
+<p class="lead">把连续的 token 位置切成等长段，每段称为一个逻辑块。<b>B = 128</b> 表示一个块覆盖 128 个原始位置。框架可以把每一段放到不同的空闲物理页，用一张块表记录对应关系。</p>
+<div class="ribbon"><div><b>W = 128</b>模型的窗口长度<small>决定当前要看多远。</small></div><div><b>8</b>候选筛选粒度<small>决定怎样粗筛历史。</small></div><div><b>B = 128</b>运行时的逻辑块长<small>决定何时需要下一块。</small></div></div>
+<p>本例采用官方部署示例的 <code>--block-size 128</code>。窗口恰好也是 128，两者独立。换一个模型，先查部署示例和后端块长表，确认预填充与解码算子都接受该布局，再检查压缩倍率能整除块长，最后用真实请求分布测吞吐、首 token 延迟和显存峰值。</p>
+<div class="box">
+<h3>把一个逻辑块摊成存储行</h3>
+<div class="rows"><div><b>窗口</b><span>128 个位置</span><strong>128 行</strong></div><div><b>C1</b><span>逐个写入</span><strong>128 行</strong></div><div class="half"><b>C2</b><span>成对写入</span><strong>64 行</strong></div></div>
+<p><code>storage_block_size = B // compress_ratio</code> 只用于有长程分支的层。C2 在位置 0 暂存，位置 1 凑齐第一对才写第 0 行，位置 127 完成第 63 行。位置 128 跨块了，新的一对还差一个 token。</p>
+<p>固定环形状态另按 32 行分配，存放压缩要用的中间向量和门控值。它在请求内循环使用，不能按序列长度每 32 个 token 追加一页。</p>
+</div>
+<aside><b>选小一点会怎样？</b>短请求的尾块空位可能减少，但块表会变长，固定的状态页也不会跟着缩小。第五节可以切到 64 做对照。块长表里有这个值，只能说明可以推演该布局，实际可部署组合仍需核对设备与算子。</aside>
+<div class="links"><a data-src="guide">部署示例 ↗</a><a data-src="map">块长表 ↗</a><a data-src="state">环形状态规格 ↗</a></div>
+</article>
+<article id="groups">
+<div class="kicker">04　/　把 51 份规格放进显存</div>
+<h2>51 份缓存，哪些能一起申请、一起归还？</h2>
+<p>假设把短期窗口和长程内容绑在一起。对话变长后，窗口想归还最早的一块，长程内容却还要留着它。该听谁的？框架的做法是把它们分开管理。一起领用和归还块号的那些缓存，组成一个<b>调度组（group）</b>。</p>
+<p class="lead">调度器需要知道哪些数据一起申请、一起释放。分配器需要知道每个块号要预留多少字节。把这两个问题画在同一张表里，就能看清为什么这里有 12 组，却只分配 4 个底层张量。</p>
+<ol class="steps">
+<li><b>先按生命周期拆开。</b>长程历史保留到最后，状态循环用，窗口不断滑动。若一起回收，长程历史会丢。若全部保留，窗口就白做了。</li>
+<li><b>用 4 个长程源定 4 列。</b>同一源的内容和索引要同时存在，在同一列里前后排放。四个源共同使用 G0 的块表。三个压缩状态占前三列，归 G1。</li>
+<li><b>每 4 个窗口凑一行。</b>一个块号在每列只能容纳一份该组的窗口，所以 40 层排成 10 行。总计 1 + 1 + 10 = 12 组。这是 V4.1 专用布局，其他架构要重新核对。</li>
+</ol>
+<div class="box matrix">
+<h3>横看一组，竖看一列 <small>点行看谁一起领块号，点列看要留多少空间</small></h3>
+<p>每列对应显存里一大片连续的存储区，叫作物理槽。先点 G0，看它怎样同时用到四列。再点槽 0，看同一列里有哪些组要用它。</p>
+<div id="grid"></div><div id="note" aria-live="polite"></div>
+</div>
+<p>例如 G0 拿到块号 7，G8 拿到块号 19。两组都能用槽 2，它们的内容分别在底层张量的第 7 页和第 19 页。<strong>同一时刻活跃的两组使用不同块号。</strong>同一组的四列则共享一个块号。以 L26 为例，26 ÷ 4 的整数部分是 6，余数是 2。窗口从 G2 开始编号，所以它在 G(2 + 6)，即 G8 的槽 2。</p>
+<h3 id="window-cost">窗口缓存要分多少字节？</h3>
+<p>点上图的 G2，先只看最左边的 L0。第一讲查到这条窗口路径有 1 个 KV 头，<code>head_dim</code> 是 512。第三讲选了 128 个位置一块。现在把这三个数放到一起算。</p>
+<!--FILM:bytes-->
+<div class="formula">一层的一页 = 128 行 × 1 个头 × 512 个数 × 2 字节 = <b>131,072 字节</b><small>1 KiB = 1,024 字节。这里的 128 来自块长，模型窗口宽度碰巧也是 128。</small></div>
+<p><b>为什么不用为 K 和 V 再乘 2？</b>本例窗口读写的是同一份向量。换成 K 和 V 各存一份、每份都宽 512 的模型，其他条件一样，一页就要 262,144 字节。看到新模型先查实际写入了几份数据。</p>
+<h3 id="ring-cost">G1 的环形状态为什么也是 131,072 字节？</h3>
+<p>再看 G1 的槽 0，里面是 L2 的临时状态。它每读两个 token，才往 G0 写一行压缩后的长程内容。假设这次只读到第一个，下一个要等下一轮才来。第一步算好的东西得先放在 G1，等第二个到了再一起压缩。</p>
+<p><b>一行要留什么？</b>先留 512 个数，表示准备压缩的内容。再留 512 个门控分数，帮助决定合并时各个分量占多大比重。每个数都用 FP32，32 位也就是 4 字节。</p>
+<div class="ribbon"><div><b>待压缩的内容</b>512 × 4 = 2,048 字节<small>一份 KV 向量</small></div><div><b>门控分数</b>512 × 4 = 2,048 字节<small>每个分量对应一个分数</small></div><div><b>合起来一行</b>共 4,096 字节<small>这里乘 2 指的是这两份数据。</small></div></div>
+<p><b>一共留几行？</b>这版 vLLM-Ascend 直接把 <code>STATE_RING_ROWS</code> 设为 32。这里的 32 表示预留多少行，和“每两个 token 压成一行”是两个独立参数。旧状态用完后，空出来的行会循环使用，这就是“环形”的意思。</p>
+<p>代码从 0 数起。要找第几个 token 写哪行，先减 1 得到位置下标，再取除以 32 的余数。这里的 32 是状态缓冲的行数。<a data-src="ringrow">核对测试里的取余和配对 ↗</a></p>
+<!--FILM:ring-->
+<div class="formula">32 行 × 4,096 字节/行 = <b>131,072 字节</b><small>窗口页是 128 行 × 1,024 字节。环形状态的行数只有四分之一，每行却大四倍，所以两者恰好一样大。</small></div>
+<p><b>整个 G1 呢？</b>L2、L8、L14 各有一份，三份共 3 × 128 KiB = <b>384 KiB</b>。L20 每个 token 都能直接写长程内容，无需等下一步，槽 3 留空。三份状态共用一个块号，处理 129 个或 4,096 个 token 都只占这一个。下表算的是各列的实际数据量，后面再算块池统一预留的空间。</p>
+<details><summary>在源码里找 32 行、两份向量、4 字节和一个块号</summary>
+<!--SNIP:ringrows-->
+<!--SNIP:ringvalues-->
+<!--SNIP:ringlayout-->
+<!--SNIP:ringcount-->
+</details>
+<h3>把 G0、G1 和窗口组放在一起算</h3>
+<p>再看 G0。长程 KV 每行也是 1,024 字节，另外还存一份索引 K。索引包含 128 个 INT8 值和一个 FP16 缩放因子，共 128 × 1 + 2 = 130 字节。两项合计每行 1,154 字节。<a data-src="spec">核对窗口与长程缓存规格 ↗</a></p>
+<div class="table"><table><thead><tr><th>B = 128 · 未补齐</th><th>槽 0、1、2 各自</th><th>槽 3</th></tr></thead><tbody>
+<tr><td>G0　长程 + 索引</td><td>64 × (1,024 + 130) = 73,856 B</td><td>128 × 1,154 = 147,712 B</td></tr>
+<tr><td>G1　环形状态</td><td>32 × (2 × 512) × 4 = 131,072 B</td><td>空</td></tr>
+<tr><td>窗口组（每列一层）</td><td>128 × 1,024 = 131,072 B</td><td>128 × 1,024 = 131,072 B</td></tr>
+<tr class="sum"><td>每列取最大值</td><td>131,072 B</td><td>147,712 B</td></tr>
+</tbody></table></div>
+<div class="formula">3 × 131,072 + 147,712 = <b>540,928 B</b><small>每个全局 block ID 的池预算，即 528.25 KiB，比窗口组的 512 KiB 多 16.25 KiB</small></div>
+<p>同一格内的内容和索引要相加。同一列允许不同组在不同块号上使用，行距必须放得下最大的一格，所以按列取最大值。四列同时预留，再把四个最大值相加。即使 G1 只使用前三列，它拿走一个全局块号，第四列对应位置也不能分给其他组。</p>
+<div class="links"><a data-src="slots">物理槽与分组实现 ↗</a><a data-src="test">对照布局单元测试 ↗</a></div>
+<details><summary>源码里的 max 为什么要取最大值？</summary>
+<p>看槽 0。长程内容加索引只要 73,856 字节，窗口却需要 131,072 字节。因为任意块号都可能分给窗口组，这列的每页至少要能装下后者。</p>
+<!--SNIP:columnsize--></details>
+</article>
+<article id="pages">
+<div class="kicker">05　/　手算一次，再改变条件</div>
+<h2>“多少页”有两个常用答案</h2>
+<p class="lead">启动时，框架按可用字节数建池。推理时，请求从这个池里借块号。前者决定容量，后者随请求长度和位置变化。下文都先按全局块号计数。</p>
+<h3>先算启动容量 · 1 GiB 可以建多大的池？</h3>
+<p>假设扣掉了权重和运行时开销，剩给 KV 的是 1 GiB，即 1,024 × 1,024 × 1,024 = 1,073,741,824 字节。下面把第四讲的表格逐行放进四列。注意第四列的宽度由谁决定。</p>
+<!--FILM:pool-->
+<aside><b>核对池容量。</b>1,073,741,824 ÷ 540,928 向下取整为 <b>1,984</b>，余 540,672 B，恰好还差 256 B 才能多放一块。四个底层张量各有 1,984 个页位置，合计 7,936 个分列页位置。调度器仍只有 1,984 个全局编号。</aside>
+<h3>再算请求 · 第 129 个 token 要借走几个块号？</h3>
+<p>用第四讲分好的 12 个组逐项算。假设请求刚处理完第 129 个 token，块长和窗口长度都是 128。先把能确定的两项填上。</p>
+<div class="ribbon"><div><b>G0 · 长程用 2 块</b>前 128 个占一块。<small>第 129 个进入下一块。</small></div><div><b>G1 · 状态用 1 块</b>这一块反复使用。<small>长度增加也不追加。</small></div><div><b>G2～11 · 窗口呢？</b>共 10 组，每组读 128 个位置。<small>每组用 1 块还是 2 块？</small></div></div>
+<div class="formula">总块号数 = 2 + 1 + 10 × <b>每组窗口覆盖的块数</b></div>
+<p>最后一项决定答案是 13 还是 23。先抽出一个窗口组看。<b>块的边界固定，窗口的起点会移动。</b>块 0 放第 1～128 个，块 1 放第 129～256 个。只要一个块里还有一格要读，这一步就得算上整块。</p>
+<p>点动画里的“第 129 个”，看右边为什么只多写了一个位置，就要多领一整块。图中按“第几个”数，代码里用的下标要减 1。</p>
+<!--FILM:kv-->
+<p><b>把第 129 步代回去。</b>窗口从第 2 个读到第 129 个，块 0 读 127 格，块 1 读 1 格。每组都要两块，10 个窗口组共用掉 20 个块号。</p>
+<div class="formula">长程 2 + 状态 1 + 窗口 10 × 2 = <b>23 个块号</b><small>四层窗口共用一组块号，第四讲已经把 40 层分成了 10 组。</small></div>
+<p>第 256 步，窗口从第 129 个读到第 256 个，恰好全在块 1。长程和状态仍用 2 + 1 块，窗口变成 10 × 1 块，合计 13 块。这里算的是这一步需要覆盖的块号，调度器实际归还旧块的时机可能稍晚。</p>
+<div class="box calc">
+<h3>页数推演台 <small>调整任一条件，下面两本账会同步刷新</small></h3>
+<div class="inputs"><label>已处理长度 T（含当前）<input type="number" id="len" min="1" max="1048576" value="129"></label><label>逻辑块长 B<select id="bs"><option value="128">128　示例</option><option value="64">64　对照</option></select></label><label>可用于 KV 的预算（MiB）<input type="number" id="mem" min="1" max="1048576" value="1024"></label></div>
+<div class="choices" id="times"><button>127</button><button>128</button><button>129</button><button>130</button><button>255</button><button>256</button><button>257</button><button>4096</button><button id="reset">恢复示例</button></div>
+<p>保留块长 128，依次点 128、129、255、256。对照<a href="#film">上面的动画</a>，观察窗口组的块号数怎样从 10 变成 20，再回到 10。</p>
+<div id="warning" role="alert"></div>
+<div id="results" aria-live="polite">
+<div class="label">甲　/　当前这一步的覆盖量</div>
+<div id="window"></div><div id="charges"></div>
+<div class="label">乙　/　启动时的全局块池</div>
+<div id="pool"></div>
+</div>
+</div>
+<details><summary>展开可复用的通式和边界条件</summary>
+<p>设 T ≥ 1，当前下标 p = T − 1。W 是窗口宽度，Bₛ 是窗口块长，本例 Bₛ = B。起点 a = max(0, T − W)，终点 p。区间两端都包含在内。</p>
+<ul><li>G0 长程块数 = ⌈T / B⌉。四个长程源共同增加一个逻辑块号，C2 完整行数为 ⌊T / 2⌋。</li><li>G1 状态块数 = 1。三个状态同组，一次申请覆盖三列。</li><li>单个窗口组覆盖块数 = ⌊p / Bₛ⌋ − ⌊a / Bₛ⌋ + 1。先求首尾块的编号，再数中间有几块。</li><li>本例当前覆盖 = G0 + G1 + 10 × 单个窗口组覆盖块数。假设已释放整页过期历史，不含空占位、前瞻、正在预填充的批次和其他请求。</li><li>启动池容量 = ⌊可用 KV 字节 / 四列步长之和⌋，假设无覆盖参数。预算由 worker 在扣除权重、激活峰值等开销后确定。1 MiB = 1,048,576 B。</li></ul>
+<p>若看实际可借的空闲块，还需扣除空块（null block）、已占用块等。运行时的准入检查还要考虑最大序列长度、在途 token、预填充和并发。不要把池容量除以当前覆盖量当作服务并发承诺。</p>
+</details>
+<div class="links"><a data-src="alloc">池容量计算 ↗</a><a data-src="ring">请求的环形块 ↗</a><a data-src="null">空块保留 ↗</a></div>
+</article>
+<article id="code">
+<div class="kicker">06　/　沿着源代码走一遍</div>
+<h2>在 V4.1 的源码里，谁负责存，谁负责读？</h2>
+<p>前面算出了 51 份缓存和 12 个组。现在带着这些数字找代码。先看模型向框架要了什么，再找框架在哪里分空间，最后看昇腾上的计算怎样用到它。换模型时也按这个顺序查，数字要重新算。</p>
+<p class="lead">读代码时，先挑 L26 追到底。它自己写窗口，却要读 L20 的长程内容。下面五步里，试着找出谁把这两层连在一起。</p>
+<div class="path">
+<section><h3>模型层声明持久数据</h3><p>从 <code>build_layer_plan</code> 获取每层角色。每层建窗口，只有 KV 源创建长程缓存，C2 源额外创建状态。为各缓存设置唯一的层名前缀，在 <code>static_forward_context</code> 注册。消费层保存源前缀，避免再分配一份。</p><a data-src="swa">窗口创建 ↗</a>　<a data-src="write">共享关系 ↗</a></section>
+<section><h3>向框架报告 Spec</h3><p><code>DeepseekV41CacheLayer.get_kv_cache_spec()</code> 返回规格，<code>get_attn_backend()</code> 指向匹配的后端。确认逻辑块长、存储行数、dtype、scale 和模型标记。这里应收集到 40 + 4 + 4 + 3 份。</p><a data-src="layer">缓存层接口 ↗</a>　<a data-src="spec">规格工厂 ↗</a></section>
+<section><h3>调度器分组，分配器建池</h3><p>Ascend 的适配入口识别 <code>deepseek_v41</code> 后调用 <code>group_cache_specs</code>，把逻辑组交给调度器。<code>get_deepseek_v41_kv_cache_config</code> 结合可用内存，生成四个含 <code>block_stride</code> 的张量描述。核对每个编号占 540,928 B。</p><a data-src="hook">分组入口 ↗</a>　<a data-src="dispatch">分配入口 ↗</a>　<a data-src="alloc">张量描述 ↗</a></section>
+<section><h3>Worker 分配并绑定缓存视图</h3><p>先确认部署使用的 Model Runner。以文档中的 A3 示例为线索，V1 从 <code>model_runner_v1.py</code> 跟进，V2 则查 <code>worker/v2/attn_utils.py</code>。按底层张量描述拿到内存，然后按各列真实步长和列内偏移切出视图，通过 <code>bind_kv_cache</code> 绑定回对应层。</p><p>前三列中长程 KV 后面紧跟索引，进入下一页要按 131,072 B 跨越，直接按有效载荷 73,856 B 跨越会读错页。</p><a data-src="alloc1">V1 分配 ↗</a>　<a data-src="view1">V1 页步长 ↗</a>　<a data-src="worker">V2 页步长 ↗</a>　<a data-src="bind">绑定视图 ↗</a></section>
+<section><h3>每步生成元数据，后端读写</h3><p><code>block_table</code> 记录请求的逻辑块对应哪个物理编号，<code>slot_mapping</code> 帮助定位本步的写入行。窗口每步写，C2 要屏蔽未成对的位置。读取时沿源层前缀找到长程 KV，结合 Top-K 行号和本层窗口做注意力计算。</p><a data-src="meta">行号与有效掩码 ↗</a>　<a data-src="source">压缩写入 ↗</a>　<a data-src="forward">注意力读取 ↗</a></section>
+</div>
+<div class="box" id="address"><h3>谁决定一个模型的 KV 块放在哪？</h3>
+<p class="lead">同一个模型、同一层、同一位置，两条请求也可以写到不同的物理页。先问“这页长什么样”，再问“这次拿到的是哪一页”。</p>
+<div class="table"><table><thead><tr><th>要确定什么</th><th>找谁确认</th><th>以 L26 窗口为例</th></tr></thead><tbody>
+<tr><td>存什么、每行多宽</td><td>模型实现和缓存 Spec</td><td>1 份 512 维 BF16，每行 1,024 B</td></tr>
+<tr><td>几行一页、哪组哪列</td><td>引擎配置、后端支持范围、模型专用分组和布局代码</td><td>B = 128，G8 的槽 2，跨页 131,072 B</td></tr>
+<tr><td>本机哪张卡持有这份数据</td><td>并行配置、该进程负责的层与分片、Worker 设备绑定</td><td>由持有这层缓存的 Worker 分配并绑定本地张量</td></tr>
+<tr><td>当前请求拿哪个块号</td><td>vLLM 缓存管理器与 BlockPool</td><td>查 G8 的块表，缺块时按需从池里取</td></tr>
+<tr><td>块内哪一行</td><td>位置、块表和后端读写映射</td><td>第 129 个 token 的位置是 128，写第 0 行</td></tr></tbody></table></div>
+<p><b>分组和分卡是两回事。</b>PP 决定哪个流水段负责 L26，TP 下还要查这种缓存按头切分还是复制。不同 DP 实例可以有各自的本地池。同一个块号在不同设备上不代表同一块内存。EP 把一行特征发给别处的专家，也不会因此把该请求的历史 KV 整体移走。</p>
+<details><summary>从请求还缺几块，查到取出哪些空闲块</summary>
+<p>先看普通新增块的分支。当前组按所需块数减去已有块数，只为差额申请新块。前缀复用、滑窗回收和特殊缓存策略还会影响实际持有的块。</p>
+<!--SNIP:blockborrow-->
+<p>再进池里看。空闲队列的顺序会随着分配和释放改变，所以不能把逻辑块 1 直接当成物理编号 1。</p>
+<!--SNIP:popfree--></details>
+<h3>同一个位置，换一张块表试试</h3>
+<p>只追踪新写入的那一行。假设两条请求不共享前缀，下列块表是该组在不同请求中依次拿到的示意编号。切换到第 128 个 token 时只用到第一项。</p>
+<div class="choices" id="addressReq"><button value="0">请求 A　[7, 19]</button><button value="1">请求 B　[9, 4]</button></div>
+<div class="choices" id="addressToken"><button value="128">第 128 个</button><button value="129">第 129 个</button><button value="130">第 130 个</button></div>
+<div id="addressOut" aria-live="polite"></div>
+<p>本例只计算从槽 2 张量起点开始的字节偏移。对比第 129 和第 130 个 token，同页内只前进 1,024 B。切换请求时，逻辑块和行号可以不变，物理编号却变了。</p></div>
+<div class="box"><h3>走到地址 · L26 的第 129 个 token 写在哪？</h3>
+<p>按默认 B = 128，L26 窗口属于 G8、槽 2。假设 G8 的块表为 <code>[7, 19]</code>，逻辑块 1 映射到物理编号 19，页内行为 0。下面是独立可运行的 Python 教学示例，地址从槽 2 对应张量起点算起。</p>
+<pre># 位置从 0 开始。当前 token 在第二个逻辑块的第一行。
+position, block_size = 128, 128
+block_table = [7, 19]  # 调度器给 G8 的示例块表
+logical, row = divmod(position, block_size)
+block_id = block_table[logical]
+
+# 槽 2 的跨页步长包含对齐空间。本例窗口从页首开始。
+stride = 131_072
+row_bytes = 512 * 2  # 每行 512 个 BF16 值
+offset = block_id * stride + row * row_bytes
+assert offset == 2_490_368</pre>
+<p>这里算的是窗口写入地址。G0 有自己的块表，L26 读取 L20 长程缓存时要用 G0 的映射。槽号、全局块号和页内行号是三个不同的坐标。</p></div>
+<h3>怎样证明这套 V4.1 布局能用？</h3>
+<p>先用下列顺序核对。只有缓存语义和布局都匹配时才复用已有 Spec、分组器和后端。若增加了新的持久状态，需一并检查分组、容量估算、视图绑定和算子输入。</p>
+<details><summary>第一步　先验证层关系与布局，不跑完整模型</summary><p>构建小配置，打印每层的源、缓存名和实际未补齐字节。重复打乱规格顺序，检查分组结果稳定。针对本例，用下面的断言核对规划结果。代码为教学补充，在取得框架返回的 <code>kv_cache_config</code> 后插入，假设 B = 128 且采用本文分支。</p>
+<pre># 先检查调度组和物理张量是否被混为一谈。
+cfg = kv_cache_config
+assert len(cfg.kv_cache_groups) == 12
+assert sum(len(g.layer_names) for g in cfg.kv_cache_groups) == 51
+
+# 每一列单独分配。按步长求总量可发现漏算的补齐空间。
+strides = [t.block_stride for t in cfg.kv_cache_tensors]
+assert strides == [131072, 131072, 131072, 147712]
+assert sum(t.size for t in cfg.kv_cache_tensors) == cfg.num_blocks * sum(strides)</pre><a data-src="test">对应的上游测试 ↗</a></details>
+<details><summary>第二步　让两个请求交错写，验证边界和回收</summary><p>先测 T = 1、2、3，检查 C2 未成对时不写长程行。再测 T = 127、128、129、130、256、257，记录每组块表、有效掩码、页内坐标。让两个请求写不同已知值，释放其中一个并复用其块号，检查另一个请求的历史没有变化。分别比对整段 prefill 和分段 prefill 后逐步 decode 的 logits，按数据类型设置误差容限。</p><a data-src="isolate">块复用隔离测试 ↗</a></details>
+<details><summary>第三步　检查部署分支，解释数字为何不同</summary><p>若启用测试中的三层 DSpark，会多一个窗口组，变为 13 组，仍使用四列。若设备启用 A5 packed，窗口、长程和索引行的编码都会变化，还可能出现折叠索引。若有流水线切分、上下文并行或容量覆盖参数，检查各 worker 实际拿到的规格和最终调度配置。不要套用本文的固定字节数。</p><a data-src="draft">DSpark 测试 ↗</a>　<a data-src="spec">设备分支 ↗</a></details>
+</article>

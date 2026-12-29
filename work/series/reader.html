@@ -1,0 +1,212 @@
+<!--LESSON files 认文件-->
+<h2>拿到几十个权重分片，第一步打开什么？</h2>
+<p class="lead">假设同事给你一份 DeepSeek-V4.1-Flash 模型，问“能在我们的昇腾服务里接起来吗？”先别急着加载几百个文件。第一轮阅读只需要找到三个线索，模型叫什么、输入怎么编号、参数在哪里。</p>
+<div class="ribbon"><div><b>01–03　找到实现</b>从文件走到模型类。<small>写出调用关系，知道下一步看哪段源码。</small></div><div><b>04–08　跟踪计算</b>从一个编号走到分数。<small>在每次投影、分头和专家合并时标上形状。</small></div><div><b>09–12　判断适配</b>从占用估算走到测试。<small>分清哪些实现可复用，哪些条件还要验证。</small></div></div>
+<p>我们用“天空是什么颜色？”这句话贯穿前五讲。把文字切成片段、给每个片段一个编号的工具叫分词器。一个片段叫 token。模型通过编号查出一行数，再用训练得到的参数加工这些数，最后为下一个片段打分。</p>
+<!--FILM:reader-->
+<div class="box"><h3>模拟打开模型目录</h3><p>下面列的是常见文件名。点一个文件，看看它能回答什么问题。具体文件以拿到的版本为准。</p>
+<div class="choices filePick" id="whichFile"><button value="0">config.json</button><button value="1">tokenizer.json</button><button value="2">tokenizer_config.json</button><button value="3">model.safetensors.index.json</button><button value="4">model-00001-of-00002.safetensors</button><button value="5">generation_config.json</button></div><div id="fileTip" aria-live="polite"></div></div>
+<h3>从一条记录找到真正的参数</h3>
+<p>假设一个分片索引里有下面这条记录。打开 JSON 只看到名称和路径，因为真正的矩阵在另一个文件里。</p>
+<pre>{"weight_map":{"layers.0.proj.weight":"part-01.safetensors"}}</pre>
+<p>教学示例中，<code>weight_map</code> 是目录，左侧键表示第 0 层的一块权重，右侧值告诉你去哪个分片找。单文件模型可能没有分片索引。看 vLLM 怎样从索引收集所有需要的文件。</p>
+<!--LOCAL:disk-->
+<aside><b>第一份笔记</b>　记下模型版本、架构名、分词器版本、权重格式。若模型目录没有 Python 实现，继续查框架的模型注册表。第 3 讲就靠架构名找到它。</aside>
+
+<!--LESSON config 读配置-->
+<h2>一大页数字，怎样读出模型的轮廓？</h2>
+<p>本系列只追踪文本推理。下面摘取 <a data-src="cfg">DeepSeek-V4.1-Flash 的配置</a>中一部分字段，保留层级和数值，省略其余字段。它适合阅读，不能作为完整启动配置。</p>
+<div class="box" id="inspector"><h3>读一份配置，写出模型笔记</h3><p>可以改一个数重算，或粘贴其他模型的标准 JSON。解析只在本页进行，刷新后恢复示例。</p>
+<label for="modelJson">配置节选</label><textarea spellcheck="false" id="modelJson" rows="12"></textarea>
+<p><code>architectures</code> 给出实现名称线索。<code>text_config</code> 装着文本主干参数。<code>num_hidden_layers</code> 是层数，<code>hidden_size</code> 是基本向量宽度，两个 <code>heads</code> 字段分别记录查询头和 KV 头数，<code>head_dim</code> 是单头宽度，<code>sliding_window</code> 是局部窗口长度。</p>
+<div class="choices"><button type="button" class="action" id="analyze">读这份配置</button><button type="button" id="restoreModel">恢复 V4.1 示例</button></div><div id="modelReport" aria-live="polite"></div>
+<div class="choices"><button type="button" id="saveNotes">保存分析笔记（TXT）</button></div>
+<small>笔记只摘录以上分析结果，附带源码和测试记录表。原始 JSON 留在浏览器中。</small>
+</div>
+<!--FILM:fields-->
+<h3>带着三个问题再读一次</h3>
+<ol class="steps"><li><b>经过几层？</b>40 层从 L0 数到 L39。数组中第一个元素对应 L0，第 27 个对应 L26。遇到额外的草稿层，先查主干循环的边界。</li><li><b>一行有多宽？</b>输入嵌入每行有 5,120 个数。查询有 64 个头，每头 512 个数。它们描述不同位置的张量。用 5,120 除以 64 得到 80，无法代替显式的 512。</li><li><b>能读多远？</b>128 是本地滑动窗口。更早的位置还可能经长程分支进入注意力。位置编号上限、滑动窗口和一次分配的块长分别回答不同问题。</li></ol>
+<p>为什么 JSON 里是 <code>text_config.hidden_size</code>，模型却直接写 <code>config.hidden_size</code>？顺着配置构造函数看，文本字段被复制到了外层对象。</p>
+<!--LOCAL:flatten-->
+<aside>以后再遇到字段找不到，先核对配置类的初始化和兼容处理。字段缺失时记成“待确认”，避免把缺省值抄成 0。</aside>
+
+<!--LESSON entry 找入口-->
+<h2>用一个架构名，找到真正执行文本计算的类</h2>
+<p>把 <code>DeepseekV41ForCausalLM</code> 原样复制到源码搜索框。Causal LM 表示根据已有上下文预测接下来的词元。搜索会找到测试、注册表和模型类。先读注册表，因为框架需要把这个字符串变成可构造的 Python 类。</p>
+<!--FILM:registry-->
+<h3>第一站，框架和插件各查一遍</h3>
+<!--LOCAL:regv--><!--LOCAL:rega-->
+<p>两段注册使用同一个名字。要确认实际运行的类，还得看启动时有没有加载插件、最终解析到哪个模块。以下沿昇腾注册生效的路径继续。把模块名中的点换成目录分隔符，打开 <code>models/deepseek_v41/vl_model.py</code>。</p>
+<h3>第二站，区分搭建模型与执行模型</h3>
+<p>构造阶段决定里面有哪些模块。执行时再从 <code>forward</code> 看传入了哪些数据。这个包装类还可以接视觉输入，文本处理往里交了一层。</p>
+<!--LOCAL:lang--><!--LOCAL:delegate-->
+<p>在 <code>model.py</code> 搜刚才的 <code>AscendDeepseekV41LLMForCausalLM</code>。类属性又指向下一站。最终读主干 <code>DeepseekV41Model.forward</code>，搜索其中的 <code>layer(</code> 找逐层调用。</p>
+<!--LOCAL:cls-->
+<aside><b>谁实现了这个 forward？</b>配置给出架构名，部署时选中的类决定执行哪段代码。这里沿昇腾插件登记进入语言模型。作者归属要另查代码历史。看<a href="@page(forward)#owner">同一架构名在两个仓库怎样登记</a>。</aside>
+<aside><b>现在应当能画出调用关系</b>　注册名 → 昇腾包装类 → 语言模型 → 文本主干 → 解码层。下一讲在这条路径旁边补上每步传递的形状。</aside>
+
+<!--LESSON token 跟一个词-->
+<h2>输入的是编号，模型怎样给“蓝”打分？</h2>
+<p>这一讲把模型从输入到输出的一次计算称为<b>前向计算</b>。先画出整条路径，再在第 5 讲打开其中一层。</p>
+<p>把问题末尾三个位置的编号暂写成 7、12、5。这些数字只为演示查表，真实分词要用对应的分词器。下面假设一次只处理这三个位置，单卡、纯文本、无补齐、无投机解码。</p>
+<!--FILM:routeword-->
+<h3>查表得到三行数</h3>
+<!--LOCAL:emb-->
+<p>查表相当于按顺序取出第 7、12、5 号行。结果形状 <code>[3, 5120]</code>，前一个数字是位置数，后一个数字是每个位置的特征数。第 7 号行每次查到的起点相同，读过不同前文之后，它的表示就可能改变。</p>
+<h3>经过 40 层，再取出预测所需的行</h3>
+<p>V4.1 的层间状态有多条残差通路。把路数记为 R，即 <code>hc_mult</code>。首段把三行扩成 <code>[3, R, 5120]</code>，各层再从中混出要处理的输入。这里的 R 和查询头数是两个维度。</p>
+<!--LOCAL:expand--><!--LOCAL:runlayer--><!--LOCAL:collapse-->
+<p>最后合回 <code>[3, 5120]</code>。普通生成只需最后一个有效输入位置去预测下一项。若抽出这一行，输出头会为词表中的每个候选打分。词表大小记为 V，逻辑分数形状为 <code>[1, V]</code>。有的执行路径也会保留其他位置的分数。</p>
+<!--LOCAL:lmhead-->
+<div class="formula">输入 3 个位置 → 处理 3 行 → 取末行 → 得到 V 个候选分数<small>分数叫 logits。下一步才按策略选出一个编号，送回模型继续算，或满足停止条件后结束。详见<a href="@page(sample)">采样系列</a>。</small></div>
+
+<!--LESSON decoder 拆一层-->
+<h2>把第 27 层单独拿出来，它做了哪两件事？</h2>
+<p>来到 L26。这里的“解码层”是重复出现的网络模块。整段读入和逐步生成都会经过它。把问题里的最后一个位置圈出来，先观察它从前文取回什么信息，再看它如何加工取回的结果。</p>
+<!--FILM:inside-->
+<h3>先读上下文，再加工每一行</h3>
+<p><b>注意力。</b>把当前需求表示为查询 Q，把能匹配的线索记作键 K，把对应的内容记作值 V。Q 与允许访问的 K 比较，得到不同权重，再按权重组合 V。这样最后一个位置能用上前面的“天空”。</p>
+<p><b>前馈网络。</b>它接住已经带上下文的一行，做一组非线性变换。V4.1 这里使用混合专家。不同位置能选中不同专家。第 8 讲再算一遍。</p>
+<h3>源码里为什么多了几步？</h3>
+<p>残差通路让旧信息继续向下传。最简单的单路例子是原值 5 加更新量 2 得到 7。V4.1 会先混合多路，再把结果按系数写回。归一化用于调整输入数值的尺度。</p>
+<!--LOCAL:norminput--><!--LOCAL:attcall-->
+<p>沿 <code>_forward_ffn</code> 跟进。这里选未融合的准备分支，读 <code>hc_post</code> 怎样写回、<code>hc_pre</code> 怎样取出下一行，再看 <code>self.mlp</code> 的调用。跟源码时还会遇到 Engram 等额外路径，先记下触发层号与输入，逐条补回。</p>
+<!--LOCAL:ffcall-->
+<p>如果你觉得路由发生在前向结束之后，试着<a href="@page(forward)#traceLab">单步走一次调用栈</a>。先看注意力返回到哪里，再看哪一层还在等前馈结果。</p>
+<aside><b>自查</b>　如果把“天空”换成“草地”，即使最后一个编号没有变，前文提供的 K 和 V 也可能改变，后面的专家选择和分数都会受影响。</aside>
+
+<!--LESSON shape 看形状-->
+<h2>从两个小矩阵，读到一行 5,120 个数</h2>
+<p>先约定读法。形状 <code>[T, H]</code> 表示 T 个位置，每个位置 H 个数。下面把一行缩成 3 个数，让投影层把它变成 2 个数。每个输出都有自己的一排权重，按对应位置相乘，再求和。</p>
+<!--FILM:matrix-->
+<div class="box" id="dotLab"><h3>点一个输出，看它用了哪些数字</h3><p>输入有两行。权重也有两行，每行负责一个输出特征。这里采用线性层常用的存储顺序 <code>[输出宽度, 输入宽度]</code>。</p>
+<div id="dotChoices" class="choices"><button value="0">第 1 行 · 左</button><button value="1">第 1 行 · 右</button><button value="2">第 2 行 · 左</button><button value="3">第 2 行 · 右</button></div><div id="dotExplain" aria-live="polite"></div></div>
+<p>输入 X 为 <code>[2, 3]</code>，权重 W 为 <code>[2, 3]</code>。计算 X × W 的转置，内侧两个 3 配对相加，外侧两个 2 留下来。得到 <code>[2, 2]</code>。</p>
+<h3>回到 V4.1 的 wkv 投影</h3>
+<!--LOCAL:proj--><!--LOCAL:wkv-->
+<div class="formula">[3, 5120] × [5120, 512] → [3, 512]<small>这里写的是计算方向。未打包的逻辑权重按 [512, 5120] 理解。这段代码声明了一个共享投影，看到 KV 两个字母也要先查实际存了几份。</small></div>
+<p>把输入从 3 个位置换成 1 个，结果只剩一行，权重仍是原来的大小。这是区分“本轮激活”和“模型参数”的第一条线索。</p>
+
+<!--LESSON attention 分辨注意力-->
+<h2>一个 KV 头，能判定是哪种注意力吗？</h2>
+<p>先看四个查询头去哪里取资料。每个头都能发出自己的查询。几个查询头可以共用一套键和值。再问另一个问题，每个头允许看哪些位置？把这两个问题分开，就容易读懂混合结构。</p>
+<!--FILM:pattern-->
+<h3>按“谁共用”看投影，再按“存什么”看缓存</h3>
+<p>在常规多头实现中，MHA 的每个查询头各用一套 KV。GQA 把查询头分组，组内共用一套。MQA 让所有查询头共用一套。下表固定 3 个位置，每头宽 64，单卡计算。最后一维还没拆成头。</p>
+<div class="table"><table><thead><tr><th>例子</th><th>Q 形状</th><th>K 和 V 各自的形状</th><th>每套服务几个查询头</th></tr></thead><tbody>
+<tr><td>MHA</td><td>[3, 256]</td><td>[3, 256]</td><td>1</td></tr>
+<tr><td>GQA</td><td>[3, 256]</td><td>[3, 128]</td><td>2</td></tr>
+<tr><td>MQA</td><td>[3, 256]</td><td>[3, 64]</td><td>4</td></tr></tbody></table></div>
+<p>先用 vLLM 的 Qwen3 实现练眼力。GQA 这一行里，投影把每行变成 256 + 128 + 128 = 512 个数。下方的 <code>split</code> 正好把它拆成三份。</p>
+<!--LOCAL:splitwidth--><!--LOCAL:gqa-->
+<p>遇到 MLA（多头潜在注意力），还要看历史保存的表示。典型 MLA 会保存压缩后的中间向量和位置相关部分，在使用时完成后续计算。要查写入算子实际收了哪些张量、布局和精度。V4.1 配置虽写 1 个 KV 头，第 6 讲却只看到一个 <code>wkv</code> 投影。继续查窗口和长程分支才能算空间。</p>
+<h3>按“能看多远”追踪 L26 的历史</h3>
+<p>SWA 指滑动窗口注意力。位置从 1 数起，含自己在内的窗口宽度为 4，第 6 个位置可以读第 3 到 6 个。它能和分组共享一起使用。回到 V4.1，课程配置里的窗口宽度是 128，部分层还有额外的长程路径。</p>
+<pre>{"kv_source_layer_ids":[2,8,14,20],"index_source_layer_ids":[2,8,14,20,24,28,32,36]}</pre>
+<p>前一列列出产生长程 KV 的层，后一列列出产生索引的层。另一个数组 <code>compress_ratios</code> 的主干部分依次为 L0–1 取 0、L2–19 取 2、L20–39 取 1。0 关闭该长程分支，2 表示每两个位置形成一条压缩记录，1 为逐位置记录。</p>
+<!--LOCAL:role-->
+<p>用手指在这两列里分别找到不大于 26 的最后一个数字，会得到 <b>KV 来自 L20，索引来自 L24</b>。再核对 L20 和 L26 的比率都是 1。L26 仍有本层窗口。把“本层写入”和“借别层读”分开记，才不会按 40 层重复计费。可以去<a href="@page(kv)#layer">逐层查看来源</a>。</p>
+
+<!--LESSON experts 看专家-->
+<h2>为什么有 384 个专家，一个位置只选 6 个？</h2>
+<p>看完注意力，回到第 5 讲的前馈网络。普通 Dense 层让每行输入使用同一套参数。MoE（混合专家）层准备多套前馈网络，再由路由器决定这一行送到哪几套。两者都可以把一行宽度为 5,120 的输入加工回同样的宽度。</p>
+<!--FILM:selectpath-->
+<h3>先把一次合并算出来</h3>
+<p>把一整行输出放大到只看其中一格。假设选中 A、C，输出分别是 4、8，合并权重是 0.75、0.25。另一条每次都计算的共享分支输出 1。忽略额外缩放。</p>
+<div class="formula">1 ＋ 4 × 0.75 ＋ 8 × 0.25 = 6<small>只挑了两个路由专家。共享专家另算。换一个位置，选中的专家和权重可能都不同。</small></div>
+<h3>回到 L26，查构造函数的三个参数</h3>
+<pre>{"n_routed_experts":384,"num_experts_per_tok":6,"n_shared_experts":1}</pre>
+<p>依次表示可供选择的路由专家数、每个位置选中的数量、共享专家数。普通打分路径将一行映射为 384 个分数，留下 6 个编号及相应权重，再合并输出。共享分支也参与计算。</p>
+<!--LOCAL:expertcfg--><!--LOCAL:hashroute-->
+<p>第二段提醒我们，靠前的某些层会按编号查表。沿条件查 <code>num_hash_layers</code> 和草稿层标记，才能判断具体层使用的路径。还要区分“这次算了几套”和“要备好几套参数”。下一行随时可能选中别的专家。</p>
+<aside>想继续追踪一行的数值，读<a href="@page(moe)">混合专家</a>。若专家散布在多张卡上，读<a href="@page(ep)">专家并行</a>。若大多数请求总挤到几位专家，读<a href="@page(eplb)">负载均衡</a>。</aside>
+
+<!--LESSON weights 算权重-->
+<h2>看一个权重文件，怎样估算放进显存要多大？</h2>
+<p>第 1 讲的索引只能告诉你去哪找。打开分片还要记下每个张量的名字、形状和数据类型。下面沿 vLLM 的普通 Safetensors 读入路径，观察名字和数据怎样成对交出，再看昇腾包装类把文本权重交给谁。</p>
+<!--LOCAL:readweights--><!--LOCAL:loadlang-->
+<!--FILM:archive-->
+<div class="box"><h3>给 wkv 这一块权重换个存储精度</h3><p>第 6 讲的投影没有偏置。512 行，每行 5,120 个数，共 2,621,440 个参数。每个数存几字节，决定这块矩阵的净大小。</p>
+<div class="choices" id="precision"><button value="4">FP32</button><button value="2">BF16</button><button value="1">INT8</button></div><div id="weightOut" aria-live="polite"></div></div>
+<p>要估算整个模型，先给每个独立张量做这笔乘法，再相加。例如一张 [1000, 64] 的嵌入表和一张同样形状的输出表，独立时共 128,000 个参数。如果实现确认两者共用同一份权重，这部分只计 64,000 个。仅凭形状相同无法判断共享。</p>
+<h3>怎样在自己的分片上复查？</h3>
+<p>安装了 safetensors 的环境里，可以先读单个文件的形状。把文件名换成索引指出的真实路径。下面是教学示例，假设要统计的都是普通未打包的权重。</p>
+<pre><code># 教学示例。只查分片里的名字与维度，不把整套权重搬上 NPU。
+from math import prod
+from safetensors import safe_open
+
+# 用 PyTorch 的格式在 CPU 上打开分片。离开 with 代码块时自动关闭文件。
+with safe_open("part-01.safetensors", framework="pt", device="cpu") as file:
+    # 每个 name 对应一个张量。一个分片里可能同时有多层的参数。
+    for name in file.keys():
+        # 只读取形状，例如 [512, 5120]。估算元素个数时不需要把每个值读出来。
+        shape = file.get_slice(name).get_shape()
+        # prod 将各维度相乘。再乘每个元素的字节数，才能估算存储大小。
+        print(name, shape, prod(shape))</code></pre>
+<aside><b>估算的边界</b>　量化打包时，一个存储元素可能装多个参数，还可能另有缩放表。记录磁盘精度、加载精度、复制与切分方式后，再加上 KV 缓存、运行中的中间结果、算子工作区和图占用。只算权重无法判断能否启动。</aside>
+
+<!--LESSON strategy 估缓存与并行-->
+<h2>多加两张卡，每张卡的 KV 都会减半吗？</h2>
+<p>权重在模型加载后就位。KV 则随请求保留，后一个位置可以直接用前面算好的结果。先用第 7 讲的小 GQA 模型，观察一层全历史注意力。固定 4 个查询头、2 个 KV 头、头宽 64，K、V 分开存，每个数使用 2 字节的 BF16。</p>
+<p>先分清两个单位。<b>块长（block size）</b>说明一块能装多少个位置。<b>页大小（page size）</b>说明为这些位置预留多少字节。这里只看一层的一种缓存，一个逻辑块对应这一层的一页。</p>
+<!--FILM:history-->
+<div class="formula">一层一个位置 = 2 × 2 × 64 × 2 = 512 B<small>从左到右依次是 K 与 V 两份、KV 头数、每头数字个数、每个数的字节数。Q 用完就走，无须存进这两份历史。</small></div>
+<p>TP 是张量并行。假设每卡负责部分查询头，观察下面的 vLLM 实现如何分 KV 头。卡数超过 KV 头数以后，有些卡需要同一套 KV。先看两个分支各自要求谁能被谁整除。</p>
+<!--LOCAL:heads-->
+<div class="box"><h3>同一条长度 129 的请求，切换 TP</h3>
+<p>假设每块装 128 个位置，无前缀复用。只统计这一层在本卡预留的整块数据区。128 是本例给定的块长，实际要先查后端支持范围。</p>
+<div class="choices" id="tpPick"><button value="1">1 卡</button><button value="2">2 卡</button><button value="4">4 卡</button></div><div id="kvMath" aria-live="polite"></div></div>
+<h3>换回 V4.1，为什么又看到 131,072 B？</h3>
+<p>这里沿用 KV 系列的非打包窗口示例。一层每个位置只保留一行共享的 512 个 BF16 数，即 512 × 2 = 1,024 B。一页装 128 个位置，得到 <b>128 × 1,024 = 131,072 B</b>。刚才单卡 GQA 是两块合计得出这个数，这里一页就占这么多。长程记录、索引和环形状态还需单列。</p>
+<p>能存多少页还取决于设备实际留给缓存的预算。若只有一种固定大小的页，1 MiB 预算可容纳 1,048,576 ÷ 131,072 = 8 页。多层共用块号时要先求每个块号对应的总字节，向下取整算容量。单请求要几个块则用长度除以块长，向上取整。混合组还要按组的规则分别计算。</p>
+<aside>矩阵太大，先看<a href="@page(tp)">张量并行</a>的切分维度。整层分给不同设备，查<a href="@page(pp)">流水线并行</a>的边界。专家分卡，查<a href="@page(ep)">专家并行</a>的通信。需要选择块长、划分组、算整池页数时，进入<a href="@page(kv)#read">KV Cache 系列</a>。</aside>
+
+<!--LESSON porting 查适配-->
+<h2>模型类已经能找到，怎样判断昇腾上还缺什么？</h2>
+<p>先用同一份短输入，在已有的可信实现上记下编号、位置、已加载权重和下一词分数。把这份记录当作对照。接着沿第 3 讲的调用关系逐步核对。每一步只回答一个问题，找到第一个不同之处再改代码。</p>
+<!--FILM:port-->
+<h3>从模型文件到 NPU 的五项检查</h3>
+<ol class="steps">
+<li><b>能构造吗？</b>在 vLLM 的 <code>model_executor/models/registry.py</code> 查架构名，核对配置类读到了哪些值。再看 <code>vllm_ascend/models/__init__.py</code> 的注册和实际解析类。已有实现、字段和计算都兼容时，先验证复用。架构名全新且现有实现不兼容时，再补模型实现和注册。</li>
+<li><b>参数齐吗？</b>沿 <code>load_weights</code> 逐项核对索引名、模型名、形状和切片。例如第 3 讲的 <code>packed_modules_mapping</code> 提到将 gate 与 up 合并。需要确认加载器按哪一维、什么顺序写入，还要区分共享权重与意外漏载。</li>
+<li><b>单次前向对吗？</b>先用单卡可容纳的样例，关闭额外优化。按第 4 讲顺序比嵌入、第一层、末层和 logits。若只在注意力后出现差异，缩小到头维、位置编码、可见范围和掩码。</li>
+<li><b>历史能接上吗？</b>列出每层写什么、读谁、保留多少、精度和布局。用已有缓存规格逐项比对。新类型才需要扩展分组、分配、后端与元数据。再查块表如何把逻辑位置映射到实际槽位。</li>
+<li><b>优化后仍相同吗？</b>先逐步解码，再加多请求、TP、PP、量化、融合与图捕获。每次只开一项，按参考精度约定容差。保留每一步的最大误差、首个差异位置和复现输入。</li>
+</ol>
+<h3>举个实际分支，模型怎样告诉框架需要哪种历史？</h3>
+<!--LOCAL:specentry--><!--LOCAL:backendentry-->
+<p>第一段交出规格，框架据此规划空间。第二段展示两个分支。环形状态进入 <code>DeepseekV41StateBackend</code>，滑动窗口进入 <code>DeepseekV41SWABackend</code>。如果自己增加一类缓存，只改规格还不够，执行端必须能按同一布局读写。完整步骤见<a href="@page(kv)#adapt">KV 适配路线</a>。</p>
+<div class="box"><h3>一条能定位问题的测试</h3><p>假设窗口和块长都为 128。对同样的 129 个编号，先整段计算一次，再把前 128 个存进缓存，追加第 129 个。比较两次的最后一行分数。局部窗口此时应读位置 2 到 129，长程分支另查。</p>
+<p>如果 127、128 个位置时都一致，129 才出错，先打印跨块处的位置、块号、槽位和窗口起点。再把请求切成 127 + 2，加入另一条不同长度的请求查串读。若模型允许，另选一个支持的块长，将窗口边界与块边界分开验证。</p></div>
+<aside>适配记录要能复查。填上模型修订号、框架提交号、设备和精度、确认兼容的模块、需要补的路径、已有测试与待跑测试。没有设备数据时，把结论写成待验证。</aside>
+
+<!--LESSON practice 独立分析-->
+<h2>换一份配置，你能独立写出一份适配判断吗？</h2>
+<p>这次拿到的是虚构的练习模型 Sprout。先读配置，再结合下面给出的实现条件。可以跳过填写，直接展开推导。所有讲义始终开放。</p>
+<pre>{
+  "architectures": ["SproutForCausalLM"],
+  "num_hidden_layers": 4,
+  "hidden_size": 384,
+  "num_attention_heads": 6,
+  "num_key_value_heads": 2,
+  "head_dim": 64,
+  "vocab_size": 4096
+}</pre>
+<p>依次是架构名、层数、行宽、查询头数、KV 头数、头宽和词表大小。已从模拟实现确认，4 层均为全历史注意力，K、V 独立，每层使用普通前馈网络。单卡 BF16，块长 128，没有共享前缀。下题只算历史数据区。</p>
+<!--FILM:transfercase-->
+<p>可以借 vLLM 中 Qwen3 的构造调用复习参数传递方法。它提供读法参考。Sprout 的位置编码、权重名和计算细节仍要另查。</p>
+<!--LOCAL:qcfg-->
+<form id="caseForm" class="box">
+<h3>独立填一份模型笔记</h3><p>这里的位置从 1 开始数。写下你的判断，每项都可以单独修改。</p>
+<div id="caseRows"></div>
+<button class="action" type="submit">核对这份笔记</button> <button type="reset">重新填写</button>
+<div id="caseScore" role="status"></div>
+</form>
+<details class="box"><summary>展开完整推导与示范结论</summary>
+<ol class="steps">
+<li><b>沿结构走一遍。</b>输入 129 个编号，查 [4096, 384] 嵌入表后是 [129, 384]。经过 L0–L3，取最后一行计算 [1, 4096] 分数。</li>
+<li><b>确认头的关系。</b>6 ÷ 2 = 3 个查询头共用一套 KV，属于 GQA。Q 宽 6 × 64 = 384。K 和 V 各宽 2 × 64 = 128。若合并投影，总宽为 640。</li>
+<li><b>算一层，再算全部。</b>每层每位置 2 × 2 × 64 × 2 = 512 B。4 层就是 2,048 B。129 个真实位置用 264,192 B。按 128 向上取整，每层要 2 页。4 层总预留 4 × 2 × 128 × 512 = 524,288 B。多出的 260,096 B 对应第二页还空着的 127 个位置跨 4 层的容量。</li>
+<li><b>给出结论。</b>可先评估复用普通 GQA 后端。检索 Sprout 注册，核对权重映射、位置编码、归一化与掩码。比较完整前向和 128 + 1 的最后位置分数，在目标设备上通过后再记录支持范围。</li>
+</ol></details>
+<p>拿回自己的模型后，可以把第 2 讲的<a href="#inspector">配置阅读器</a>生成的笔记复制出来。每条结论旁写上证据来自配置、实现还是实测。下一次换模型，就能定位到需要重新核对的地方。</p>

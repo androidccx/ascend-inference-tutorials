@@ -1,0 +1,132 @@
+<!--LESSON share 两台机器-->
+<h2>A 已经读过合同，B 能从问题开始算吗？</h2>
+<p class="lead">第一次请求发到 A。模型把合同切成 token，逐层算出后面会用到的键和值，留在 A 的设备内存里。第二次只改合同末尾的问题，请求却到了 B。B 怎么拿到合同对应的历史？</p>
+<p>已经熟悉 KV 的读写，可以直接看<a href="#beyond">第六讲的论文对照表</a>，再选读<a href="#states">请求状态</a>或<a href="#weights">共享权重</a>。</p>
+<p>先分清三种办法。把请求送回 A，可以利用它的本地缓存。让 A 把可共享的 KV 数据写到外部存储，B 也能查找和读回，这就是本篇的<b>KV Cache 池化</b>。如果只为一条请求把预填充结果交给解码实例，读<a href="@page(pd)">PD 分离</a>。它们可以配合使用。</p>
+<p>下面用简单的稠密注意力举例。输入共 513 个 token。前 384 个是合同的公共开头，每 128 个位置组成一块。B 已有第一块，池中有连续三块。先预测 B 应取哪几块。</p>
+<!--FILM:pooling-->
+<div class="formula">已有 128 ＋ 从池取 256 ＋ 自己算 129 = 513<small>前 128 个既在 B 本地，又在池中。它们属于同一段历史，只用一次。最后 129 个位置不在可复用前缀里。</small></div>
+<aside>这里的块长 128 是手算条件。实际部署要回到缓存组和传输粒度。<a href="@page(kv)">KV Cache 系列</a>讲单卡上每页多大、能分配多少页。本篇讨论这些页里的数据怎样在实例之间复用。做检索时的<a href="@page(embed)">向量池化</a>是另一个操作。</aside>
+<!--LESSON keys 谁能共享-->
+<h2>为什么不能让 B 直接读 A 的 7 号块？</h2>
+<p>A 的 7 号块是它自己分配的地址编号。B 的 7 号块可能正在处理另一份合同。两台机器需要约定<b>哪些历史和分片能复用</b>，再由 B 分配自己能写入的位置。</p>
+<p>先核对两端是否用了相同的模型权重、分词结果和历史位置。再检查缓存组、并行切分、张量形状和数据类型。例如，A 保存的是第 1 层的部分 KV，B 却把它读到第 2 层，即使字节数相同，计算结果也会出错。</p>
+<h3>先确认谁写，谁查</h3>
+<!--LOCAL:policy-->
+<p>在这份 Ascend Store 代码里，<code>kv_consumer</code> 默认不主动查找，显式配置可以改变它。能否写入另看 <code>can_put</code>。调试第一步就把 A 和 B 的实际开关记下来。若 A 从未成功写入，反复调 B 的读取线程没有帮助。</p>
+<!--LESSON count 算新增命中-->
+<h2>三个数字，分别回答三个问题</h2>
+<p>把前缀长度当作从第一个位置量出的长度。L 是本地已复用的长度，E 是外部经过限制后可用的长度，N 是输入总长。这里先假设都是连续前缀，不考虑稀疏恢复和尾块搬运。</p>
+<div class="formula">池要补的长度 = max(0, E − L)<small>要重算的长度 = N − max(L, E)。max 表示选较大的数。若本地更长，池要补的长度就是零。</small></div>
+<div class="box" id="poolLab"><h3>你来当 B 的调度器</h3><p>输入固定为 513，每块 128 个位置。试试让本地比外部多一块，再把外部调到 512。每个数字都用 token 计。</p>
+<b>本地已有 L</b><div class="choices" id="localN"><button value="0">0</button><button value="128">128</button><button value="256">256</button><button value="384">384</button></div>
+<p><b>池中前缀 E</b></p><div class="choices" id="outerN"><button value="0">0</button><button value="128">128</button><button value="384">384</button><button value="512">512</button></div>
+<div id="poolResult" aria-live="polite"></div></div>
+<p>vLLM 先把本地长度传给连接器。下面这条路径会扣掉未对齐的尾部，再问“池还能多给我多少”。</p>
+<!--LOCAL:lookup--><!--LOCAL:query-->
+<p>查到的原始覆盖长度还要调整。下面第一行位于 <code>reuse_limit is None</code> 分支内。常规路径若整段命中会留一个位置计算下一个 token 的分数。部分组不能缓存时可能还需向下对齐。最后一行才是刚才手算的差值。</p>
+<!--LOCAL:gain-->
+<aside><b>为什么示例用 513？</b>即使前 512 个全部命中，仍留一个位置产生预测。这样可以单独看清“重复部分只计一次”。若把输入改成 512，不要把最后一块可搬多少字节直接等同于逻辑命中数。还要查具体模型的末位策略、组对齐和是否支持局部传输。</aside>
+<!--LESSON io 查找到读回-->
+<h2>查到 256 个位置，什么时候才能使用？</h2>
+<p><b>写入。</b>A 侧把可保存的块按键组织好。这里用 Mooncake 整块路径。函数名里的 from 表示从给定缓冲区取数据写进池。</p>
+<!--LOCAL:put-->
+<p><b>分配。</b>B 的调度器确认还缺 256 个位置，安排好本地空间。连接器在 <code>update_state_after_alloc</code> 里登记各组的本地块号。这里拿到的是 B 上的地址编号。</p>
+<!--LOCAL:alloc-->
+<p><b>允许加载。</b>跳过没有计划或增量为零的分支，继续读有新增位置的路径。代码核对 256 是否等于 384 减 128，核对通过后设置 <code>can_load</code>。此时还没有搬数据。</p>
+<!--LOCAL:permit-->
+<p><b>工作进程接单。</b>在 <code>start_load_kv</code> 中沿常规工作进程路径往下看。如果日志出现 <code>no_load_spec</code> 或 <code>can_load=False</code>，这条请求会被跳过，回头查加载计划。启用独立共享池时，入口会先交给对应实现。</p>
+<!--LOCAL:worker_load-->
+<p><b>读回。</b>下面的 into 表示把数据写进 B 指定的缓冲区。<code>keys</code> 是找什么，<code>addrs</code> 是放哪里，<code>sizes</code> 是各段多大。检查每个键的结果和完成信号后，相关层才能安全使用这些数据。</p>
+<!--LOCAL:get-->
+<p>试算一个极小的传输例子。假设只观察一层，每位置 512 个 BF16 数，每个数 2 字节。两块共 256 个位置，净数据量为 256 × 512 × 2 = 262,144 字节，也就是 256 KiB。真实模型要逐组逐层统计有效段、辅助状态和额外开销，不能把这个数字当成整网传输量。</p>
+<!--LESSON profit 收益与适配-->
+<h2>能复用就一定更快吗？</h2>
+<p>假设本地重算这两块需 9 毫秒。查询 1 毫秒，搬运 5 毫秒，等数据就绪再花 1 毫秒。若三项都不能和计算重叠，总共 7 毫秒，首个输出提前约 2 毫秒。换个网络再算一次。</p>
+<div class="box"><h3>只改传输耗时</h3><div class="choices" id="linkMs"><button value="5">5 ms</button><button value="7">7 ms</button><button value="10">10 ms</button></div><div id="trade" aria-live="polite"></div></div>
+<p>这是独立于上面块数实验的一笔时间账。真实请求先按同样输入和并发分别测本地重算、本机命中、跨机命中。异步加载可能与计算重叠，只算真正延后首个输出的时间。可继续读<a href="@page(metrics)">性能测量</a>。</p>
+<h3>换成 DeepSeek-V4.1-Flash 怎么验？</h3>
+<ol class="steps"><li>列出窗口、压缩数据、索引和状态各组。逐组记录块长、保留范围、每层有效字节和目标地址，不要假设每组都像整块例子一样可复用。</li><li>在同一模型和同一套配置下，将 A 写、B 读的结果与 B 自己计算的结果对照。对每个关键边界测前一位、正好到达和后一位，比较首步候选分数，并再解码几步检查状态是否持续一致。</li><li>再查缺键和加载失败。记录每个失败键以及实际错误路径。当前公开指南明确列出混合注意力模型对 <code>kv_load_failure_policy=recompute</code> 的限制，不能预设 V4 系列加载失败会自动重算。</li></ol>
+<aside>请核对这一版的<a href="https://github.com/vllm-project/vllm-ascend/blob/34b9007cdc8e3af8a0ecc4c7d5502757ac6ebaa3/docs/source/user_guide/feature_guide/kv_cache_pool_ascend_store.md">vLLM-Ascend 池化指南</a>，特别是模型限制和后端支持表。本篇以 Mooncake 为例。使用 Memcache 或 Yuanrong 时，要分别确认数据布局和逐层传输的支持范围。</aside>
+<!--LESSON beyond KV 之外-->
+<h2>除了 Attention 的 KV，池子里还能放什么？</h2>
+<p class="lead">想象同一份合同，甲先问“哪天付款”，乙再问“违约金是多少”。如果给他们的是同一张扫描件，乙可能省掉一次图片编码。即使两人拿的是完全不同的合同，两个推理实例仍可以读同一份模型参数。</p>
+<p>判断能否复用，先问<b>换了什么，存下来的东西仍然有效？</b>下面把“复用一次计算的结果”和“多个实例共用一份参数”分开。表里的名字可以点进对应的论文和源码讲解。</p>
+<div class="table"><table aria-label="注意力 KV 之外的推理池化对象"><thead><tr><th>存什么</th><th>什么时候能用</th><th>可以省下什么</th><th>已有证据</th></tr></thead><tbody>
+<tr><td><a href="#states">递归状态快照</a></td><td>同一段前缀，在同一个位置续算</td><td>从头更新状态的计算</td><td>混合模型前缀缓存论文，另见加载状态的源码</td></tr>
+<tr><td><a href="#visionReuse">图片编码结果</a></td><td>图片和编码规则相同，问题可以变</td><td>重复的视觉编码</td><td>论文有同机共享，昇腾支持跨编码器读写</td></tr>
+<tr><td><a href="#hiddenReuse">逐层隐藏状态</a></td><td>同一段历史，允许重新做投影</td><td>特定模型的读回字节数</td><td>HCache 验证主机存储恢复</td></tr>
+<tr><td><a href="#weights">Engram 查找表</a></td><td>同一版模型的同一张表，按行读</td><td>每个实例各放一份大表的内存</td><td>CXL 双机实验，另有昇腾实现</td></tr>
+<tr><td><a href="#expertPool">专家或整层权重</a></td><td>目标模型、层号、分片和格式匹配</td><td>常驻显存或副本占用</td><td>多 GPU 权重池、跨副本取权重</td></tr>
+<tr><td><a href="#adapterPool">LoRA 适配器</a></td><td>基座、适配器版本及权限匹配</td><td>给每台机器配齐所有适配器的开销</td><td>有分布式参数池，也有独立计算服务</td></tr>
+<tr><td><a href="#coldStart">模型检查点</a></td><td>新实例需要启动同一版模型</td><td>反复下载权重的冷启动时间</td><td>本地分层存储与集群调度</td></tr>
+</tbody></table></div>
+<aside><b>读论文时看数据的去向。</b>写到本机内存，验证的是卸载。把同一个请求从预填充交给解码，验证的是交接。A 存下对象，另一实例 B 能独立地按键取回，才验证了跨实例复用。若多种对象共用一批显存页，只能说明容量可以调配。下文列出的 14 篇公开研究包括预印本，用于拓展阅读。判断当前版本能否使用某个功能，请对照对应的开源实现和配置指南。</aside>
+<h3>回到 DeepSeek-V4.1，之前讲的 G1 环形状态呢？</h3>
+<p>以每 2 个 token 压成一组的层为例。读完第 5 个时，前 4 个凑成两组，第 5 个的投影值和打分还要等第 6 个来合并。接手的机器若只拿到两组压缩结果，就缺了第 5 个的信息。可以取回兼容的状态，或退到第 4 个结束的位置，把第 5 个再算一次。</p>
+<p><a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/model.py">DeepSeek 的参考实现</a>把这两部分称为 <code>kv_state</code> 和 <code>score_state</code>。昇腾实现用环形缓冲区管理。它随请求变化，和<a href="#weights">所有实例可共用的 Engram 表</a>有不同的生命周期。</p>
+<details><summary>看源码 · G1 里的值为什么要留两份宽度？</summary>
+<!--LOCAL:ringSpec41-->
+<p>在本系列的例子里，width 是 512，每行用 2 × 512 × 4 = 4,096 字节。32 行合计 131,072 字节。这是一个压缩层的一块，实际分配还要检查对齐与填充。<a href="@page(kv)#ring-film">回看环形状态动画</a>。</p></details>
+<p><b>申请到本地缓存页，还要再查一次传输条件。</b>vLLM-Ascend 公开版本的 <a href="https://github.com/vllm-project/vllm-ascend/blob/34b9007cdc8e3af8a0ecc4c7d5502757ac6ebaa3/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/layerwise/planes/block_key.py#L291-L296">完整块发布条件（第 291–296 行）</a>明确要求该路径只发布完整块。压缩到一半的本地状态不能直接当成可跨机恢复的快照。上面的 4 和 5 专门用来说明压缩过程，实际回退位置还受其他组和传输块长约束。</p>
+<p>同样，<a href="https://github.com/vllm-project/vllm-ascend/blob/34b9007cdc8e3af8a0ecc4c7d5502757ac6ebaa3/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/dspark_prefix_cache.py#L146-L148">草稿页注册逻辑（第 146–148 行）</a>检查的是草稿模型 KV 页。单看 <a href="@page(dspark)">DSpark</a> 也进了池，不能推断它把所有辅助隐藏状态都保存了。</p>
+<!--LESSON states 复用计算结果-->
+<h2>哪些结果能让下一次请求少算几步？</h2>
+<p class="lead">先看同一段文字能不能接着算，再看换了问题还能不能沿用图片特征。最后算一笔账，判断把 KV 换成隐藏状态存储是否划算。</p>
+<h3>一、混合模型的递归状态要存在哪个位置？</h3>
+<p>换一个带 Mamba 层的混合模型。普通全注意力给历史 token 逐个留 KV。递归层更像一个不断更新的累计值，每读一个 token 就改写一次。如果希望从中途继续，就要在某些位置留一份当时的状态，称为<b>快照</b>。需要短卷积的层还要保存卷积计算要用的最近几步。</p>
+<div class="box" id="resumeLab"><h3>试一试 · 把快照存在哪儿？</h3>
+<p>两次输入的前 768 个 token 相同，第 769 个开始不同。全注意力 KV 已经命中 768。旧请求原本只在 512 和 1,024 留了完整快照。现在改变保存策略，看 B 能跳过多少。</p>
+<div id="resumePick" class="choices"><button value="512">512 和 1,024</button><button value="768">再存一份 768</button><button value="0">只存 1,024</button></div>
+<div id="resumeOut" aria-live="polite"></div></div>
+<p>这里采用所有层从同一位置恢复的简化策略。1,024 的快照已经读过旧问题，无法像截短 KV 列表那样删掉最后 256 步。能否利用某些层已经取回的 KV 减少重算，要看实际执行策略。</p>
+<p><a href="https://arxiv.org/abs/2411.19379">Marconi</a> 讨论在前缀分叉处保存哪些状态值得占内存。<a href="https://arxiv.org/abs/2605.05219">Sparse Prefix Caching for Hybrid and Recurrent LLM Serving</a> 进一步研究稀疏保存时的复用。要看昇腾后端如何处理已加载的状态，展开下方的源码。</p>
+<details><summary>看源码 · vLLM-Ascend 为什么先加载这一层，再复制状态？</summary>
+<!--LOCAL:stateAfterLoad-->
+<p>留意 <code>use_layerwise</code> 和 <code>shared_pool_enabled</code> 两个条件。还要核对模型的状态布局和该版本支持的缓存组。这里用 Mamba 解释递归，V4.1 的 G1 单独按压缩器规则管理。</p></details>
+<h3 id="visionReuse">二、同一张扫描件换了问题，能少算哪个模型？</h3>
+<p>假设视觉编码器单独看图片。第一次编码器 E0 把扫描件变成一串向量，写入共享存储。第二次 E1 在本地没找到，按键读回这些向量，就能省掉图片编码。文字问题变了，语言模型仍须处理变化的上下文并生成答案。</p>
+<div class="formula">E0 编码一次 → Mooncake Store 保存向量 → E1 命中后读回<small>核对图片内容、裁剪与分辨率、编码器版本，以及缓存范围内的投影层。若编码过程本身还读了问题，问题变化也可能让结果失效。请求数据还需隔离租户与权限。</small></div>
+<p><a href="https://arxiv.org/abs/2503.18292">Jenga §6.2</a> 讲视觉特征如何单独分配，避免分块预填充时重复编码。<a href="https://arxiv.org/pdf/2607.13095#page=13">MiMo-V2.5 推理报告 §7.3</a> 进一步讲同机多卡用共享内存复用特征。跨编码器复用见 <a href="https://github.com/vllm-project/vllm/blob/b279cf7c8569d3ac85256a5d38aac2dae352a472/docs/features/cross_encoder_cache.md">vLLM 说明</a>和<a href="https://github.com/vllm-project/vllm-ascend/blob/34b9007cdc8e3af8a0ecc4c7d5502757ac6ebaa3/docs/source/user_guide/feature_guide/epd_disaggregation.md">昇腾 EPD 指南</a>。编码器把结果交给预填充实例还有单独的传输步骤。</p>
+<details><summary>看源码 · 两次请求都成功了，怎样确认第二次命中了池？</summary>
+<p>按公开指南启用 <code>cross_encoder_cache</code> 并使用 Mooncake RAM Store。先让 E0 处理图片，等写入日志出现，再只把同图请求送到本地还没有副本的 E1。检查 E1 读回的数量，换一张新图做对照。只看 HTTP 成功无法排除重新编码。</p>
+<!--LOCAL:visionHit--></details>
+<h3 id="hiddenReuse">三、保存隐藏状态比保存 KV 省多少？</h3>
+<p><a href="https://arxiv.org/abs/2410.05004">HCache</a> 研究另一种恢复方式。保存历史 token 在各层用于生成 K 和 V 的中间向量，恢复时读回来，再做相应的投影。这样可以用额外计算换取较少的传输。只存最后一层的输出，通常推不回前面各层的 KV。</p>
+<div class="box"><h3>试一试 · 改变 KV 头数</h3>
+<p>只算一层的一个 token。隐藏向量宽度 4,096，K 和 V 每头各有 128 个数，全部用 2 字节精度。1 KiB 等于 1,024 字节。</p>
+<div id="headPick" class="choices"><button value="32">32 个 KV 头</button><button value="16">16 个 KV 头</button><button value="8">8 个 KV 头</button></div>
+<div id="headOut" aria-live="polite"></div></div>
+<p>GQA 让多个查询头共用一组 KV。随着 KV 头数减少，直接存 KV 可能更省。这个简化公式只适用于 K、V 分开存的例子。遇到 MLA、量化或 V4.1 的多种缓存组，先按真实张量算字节，再加上恢复耗时。HCache 论文验证了主机存储恢复，不能据此推断跨机读回也更快。</p>
+<!--LESSON weights 共享模型参数-->
+<h2>两份合同完全不同，为什么还能共用一张表？</h2>
+<p class="lead">以 DeepSeek-V4.1 的 Engram 为例。模型训练时学好了一张大表。推理时，根据相邻几个 token 的编号算出要查哪些行。两次请求哪怕开头完全不同，只要用的是同一版表，都能向同一个服务取行。</p>
+<p><a href="https://arxiv.org/abs/2601.07372">Conditional Memory via Scalable Lookup</a> 介绍了 Engram 的原理。表里的行在推理时固定，怎么用这一行却和当下的上下文有关。即使两个请求都查到第 17 行，读回后仍要分别计算门控，决定这行信息对当前 token 有多大作用。</p>
+<h3>按行读和整表复制差多少？</h3>
+<p>假设一张只读表占 100 GiB，有 4 个实例。每个实例留一份就要 400 GiB。共用一份时，表本体只需 100 GiB，少了 300 GiB。实际还要为每个读者留传输和计算缓冲区，容灾副本也要另算。</p>
+<div class="box" id="lookupLab"><h3>走一遍昇腾 HIXL 读表路径</h3>
+<p>假设本轮已选定一张表，需要第 17、42、91 行。点一下每步，观察跨机器传的是行号还是向量。</p>
+<div id="lookupPick" class="choices"><button value="0">① 发行号</button><button value="1">② 取三行</button><button value="2">③ 读回</button><button value="3">④ 还原</button></div>
+<div id="lookupOut" aria-live="polite"></div></div>
+<details><summary>看源码 · 为什么只需要读行数乘以每行字节数？</summary>
+<!--LOCAL:engramRead-->
+<p>这是 <code>RemoteReader.lookup</code> 的单表路径。继续读本文件第 341–361 行，可以看到发送行号、检查远端就绪、调用 HIXL 读取的先后顺序。合并请求多层时另看 <code>lookup_layers</code>。</p></details>
+<h3>论文、昇腾实现和当前部署分别能说明什么？</h3>
+<ul class="steps">
+<li><b>跨机器共享。</b>论文 <a href="https://arxiv.org/html/2603.10087v1">Pooling Engram Conditional Memory in Large Language Models using CXL</a> 讨论两台服务器如何通过 CXL 共享查找表。阅读时先看表由谁保存，再看计算时哪一端读取了哪些行。</li>
+<li><b>为什么有时来不及读？</b>论文 <a href="https://arxiv.org/abs/2611.13413">Placing LLM Lookup Tables by Per-Layer Prefetch Deadlines</a> 讨论每层最迟何时需要拿到数据。举个手算例子，取数要 2 毫秒，下一层 1 毫秒后就要用，还需等 1 毫秒。若有 3 毫秒可以提前取数，就可能来得及。</li>
+<li><b>昇腾的两条可选路径。</b><a href="https://github.com/vllm-project/vllm-ascend/blob/34b9007cdc8e3af8a0ecc4c7d5502757ac6ebaa3/docs/source/user_guide/feature_guide/shared_engram.md">MemFabric BM</a> 允许符合条件的 910C 实例映射同一份主机只读 INT8 表。<a href="https://github.com/vllm-project/vllm-ascend/blob/34b9007cdc8e3af8a0ecc4c7d5502757ac6ebaa3/docs/source/user_guide/feature_guide/shared_engram_rdma.md">HIXL</a> 按需传回选中的量化行。两者都要显式配置，原有 KV 池和预填充到解码的连接器仍有自己的职责。指南中 950DT/950PR 的双机验证范围是小表 FP8 查找，整模型多读者需要另外验证。</li>
+</ul>
+<h3 id="expertPool">专家权重也能放进池子吗？</h3>
+<p>可以。两个 token 同时选中专家 7，可以共用这个专家的权重矩阵。由于输入向量不同，乘出来的结果通常不同。<a href="@page(ep)">专家并行</a>中的 Dispatch 负责分发输入，Combine 负责把属于各个 token 的结果归位。专家编号本身无法标识某次计算结果。</p>
+<p><a href="https://arxiv.org/abs/2606.24506">CrossPool</a> 把多个低频 MoE 模型的前馈网络权重集中放在一组 GPU 上，注意力在 KV 所在的 GPU 上运行，两边传中间向量。各模型仍有自己的权重。<a href="https://arxiv.org/abs/2612.35240">StarInfer</a> 则研究同一模型的多个副本如何少留一些权重，在高速互连上按需取回。一次预填充要算的 token 太少时，计算可能盖不住取权重的延迟。</p>
+<h3 id="adapterPool">同一基座挂很多 LoRA，谁负责保存和计算？</h3>
+<p>LoRA 是给基座模型加的一组小矩阵。若两个客户分别使用财务版和法务版，服务端要先确认请求有权使用哪一版。即使输入文字完全相同，适配器改变了中间计算时，已有的 KV 也不能直接混用。</p>
+<div class="table"><table aria-label="三种 LoRA 服务方式"><thead><tr><th>研究</th><th>参数放在哪里</th><th>来了请求怎么做</th></tr></thead><tbody>
+<tr><td><a href="https://arxiv.org/abs/2311.03285">S-LoRA</a></td><td>主机内存保存适配器</td><td>调入 GPU 后与 KV 统一管理显存页，重点是本地容量。</td></tr>
+<tr><td><a href="https://arxiv.org/abs/2511.22880">LoRAServe</a></td><td>多台服务器各放一部分，形成分布式适配器池</td><td>根据放置表路由，需要时通过 GPUDirect RDMA 从其他节点取适配器。见图 13。</td></tr>
+<tr><td><a href="https://arxiv.org/abs/2604.07173">InfiniLoRA</a></td><td>共享 LoRA 服务持有参数</td><td>服务还负责执行 LoRA 计算，需要把通信和排队一起计入延迟。</td></tr>
+</tbody></table></div>
+<h3 id="coldStart">如果慢在启动模型呢？</h3>
+<p><a href="https://arxiv.org/abs/2401.14351">ServerlessLLM</a> 把模型检查点保存在靠近 GPU 的不同存储层，调度时优先考虑哪里已有副本。这里的“检查点”是一版模型的权重文件，和前一讲读到第 512 个 token 时保存的递归状态用途不同。</p>
+<aside><b>回到自己的集群。</b>若要让同一份输入更快出首字，比较关闭缓存、本机命中和跨机命中的首字延迟，验证读回后输出一致。若目标是少放几份表，比较全机群内存总量、每次读取字节数和解码每步的尾延迟。两种实验都应加入并发读者。这里核对了论文、文档与公开源码，未在 NPU 集群上实测。</aside>

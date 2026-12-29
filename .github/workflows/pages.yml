@@ -1,0 +1,54 @@
+name: 发布在线课程和离线学习包
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# 新版本排队等候，避免中断正在发布的版本。
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: 生成讲义并校验所有站内链接
+        run: |
+          python work/build.py
+          python work/build_series.py
+          python work/package_series.py
+      - name: 用校验过的离线包生成同一版本的在线站点
+        run: |
+          # 仅发布 ZIP 中的教材和 ZIP 本身，不上传构建脚本或本地临时文件。
+          python -m zipfile -e outputs/ascend-inference-series.zip public
+          cp outputs/ascend-inference-series.zip public/
+          test -s public/index.html
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: public
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.release.outputs.page_url }}
+    steps:
+      - name: 发布到 GitHub Pages
+        id: release
+        uses: actions/deploy-pages@v4

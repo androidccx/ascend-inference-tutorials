@@ -1,0 +1,248 @@
+{
+  "blockborrow": [
+    "v/v1/core/single_type_kv_cache_manager.py",
+    393,
+    400,
+    "req_blocks = self.req_to_blocks[request_id]\nnum_required_blocks = cdiv(num_tokens, self.block_size)\nnum_new_blocks = num_required_blocks - len(req_blocks)\nif num_new_blocks <= 0:\n    return cow_blocks\nelse:\n    new_blocks = self.block_pool.get_new_blocks(num_new_blocks)\n    req_blocks.extend(new_blocks)"
+  ],
+  "popfree": [
+    "v/v1/core/block_pool.py",
+    675,
+    678,
+    "if num_blocks > self.get_num_free_blocks():\n    raise ValueError(f\"Cannot get {num_blocks} free blocks from the pool\")\n\nret: list[KVCacheBlock] = self.free_block_queue.popleft_n(num_blocks)"
+  ],
+  "padmap": [
+    "v/v1/cudagraph_dispatcher.py",
+    83,
+    91,
+    "for end, start in zip(\n    capture_sizes + [max_size + 1],\n    [0] + capture_sizes,\n):\n    for bs in range(start, end):\n        if bs == start:\n            self._bs_to_padded_graph_size[bs] = start\n        else:\n            self._bs_to_padded_graph_size[bs] = end"
+  ],
+  "aclcapture": [
+    "a/compilation/acl_graph.py",
+    210,
+    213,
+    "with torch.npu.graph(aclgraph, pool=self.graph_pool):\n    # `output` is managed by pytorch's aclgraph pool\n    with super_kernel_scope(\"full_model\", self.enable_super_kernel):\n        output = self.runnable(*args, **kwargs)"
+  ],
+  "aclreplay": [
+    "a/compilation/acl_graph.py",
+    297,
+    302,
+    "if self.runtime_mode == CUDAGraphMode.FULL and use_updatable_graph(self.attn_backend):\n    self._updatable_graph_replay(forward_context, entry.aclgraph)\nelse:\n    entry.aclgraph.replay()\nlogger.info_once(\"ACL graph replay is active (logged once).\")\nreturn entry.output"
+  ],
+  "rmsv": [
+    "v/model_executor/layers/layernorm.py",
+    80,
+    86,
+    "if residual is None:\n    return ir.ops.rms_norm(\n        x,\n        self.weight.data if self.pass_weight else None,\n        self.variance_epsilon,\n        self.variance_size_override,\n    )"
+  ],
+  "rmsa": [
+    "a/ops/layernorm.py",
+    97,
+    101,
+    "x, residual = torch_npu.npu_rms_norm(x, self.weight, self.variance_epsilon)\nif self.bias_loaded:\n    x.add_(self.bias)\n\nreturn x"
+  ],
+  "rmsres": [
+    "a/ops/layernorm.py",
+    92,
+    95,
+    "x, _, residual = torch.ops._C_ascend.npu_add_rms_norm_bias(\n    x, residual, self.weight, self.bias, self.variance_epsilon\n)\nreturn x, residual"
+  ],
+  "actselect": [
+    "a/models/deepseek_v41/model.py",
+    139,
+    142,
+    "if swiglu_limit is not None:\n    self.act_fn = SiluAndMulWithClamp(swiglu_limit)\nelse:\n    self.act_fn = SiluAndMul()"
+  ],
+  "actv": [
+    "v/model_executor/layers/activation.py",
+    140,
+    141,
+    "d = x.shape[-1] // 2\nreturn F.silu(x[..., :d]) * x[..., d:]"
+  ],
+  "acta": [
+    "a/ops/activation.py",
+    35,
+    38,
+    "class AscendSiluAndMul(SiluAndMul):\n    def forward_oot(self, x: torch.Tensor) -> torch.Tensor:\n        out = torch_npu.npu_swiglu(x)\n        return out"
+  ],
+  "actclamp": [
+    "a/ops/activation.py",
+    43,
+    48,
+    "d = x.shape[-1] // 2\ngate = torch.clamp(x[..., :d], max=self.swiglu_limit)\nup = torch.clamp(x[..., d:], min=-self.swiglu_limit, max=self.swiglu_limit)\nx = torch.cat([gate, up], dim=-1)\nout = torch_npu.npu_swiglu(x)\nreturn out"
+  ],
+  "linearv": [
+    "v/model_executor/layers/linear.py",
+    234,
+    238,
+    "if envs.VLLM_BATCH_INVARIANT and (\n    current_platform.is_cuda_alike() or current_platform.is_xpu()\n):\n    return linear_batch_invariant(x, layer.weight, bias)\nreturn self._gemm_impl(layer, x, layer.weight, bias)"
+  ],
+  "gmmgroups": [
+    "a/ops/fused_moe/moe_utils.py",
+    321,
+    324,
+    "if src_list_type == dst_list_type:\n    return group_list\nif src_list_type == 1 and dst_list_type == 0:\n    return group_list.cumsum(dim=0)"
+  ],
+  "gmmdevice": [
+    "a/device/device_op.py",
+    418,
+    429,
+    "return torch_npu.npu_grouped_matmul(\n    x=[hidden_states],\n    weight=weight,\n    scale=weight_scale,\n    bias=bias,\n    per_token_scale=[per_token_scale],\n    split_item=2,\n    group_list_type=group_list_type,\n    group_type=0,\n    group_list=group_list,\n    output_dtype=fallback_output_dtype,\n)[0]"
+  ],
+  "ringrows": [
+    "a/models/deepseek_v41/cache_config.py",
+    27,
+    27,
+    "STATE_RING_ROWS = 32"
+  ],
+  "ringvalues": [
+    "a/attention/dsa_v41.py",
+    530,
+    532,
+    "kv = compressor.wkv(hidden_states_fp32)\nscore = compressor.wgate(hidden_states_fp32)\nlatent = compressor.pool_projected(kv, score, state_metadata)"
+  ],
+  "ringlayout": [
+    "a/models/deepseek_v41/compressor.py",
+    40,
+    46,
+    "state_spec(\n    block_size=STATE_RING_ROWS,\n    num_kv_heads=1,\n    head_size=2 * self.width,\n    dtype=torch.float32,\n    head_size_v=0,\n),"
+  ],
+  "ringcount": [
+    "v/v1/kv_cache_interface.py",
+    884,
+    886,
+    "def max_num_blocks_per_req(self, vllm_config: VllmConfig, max_len: int) -> int:\n    del vllm_config, max_len\n    return 1"
+  ],
+  "lastsource": [
+    "a/models/deepseek_v41/model.py",
+    506,
+    507,
+    "def _latest_source(layer_idx: int, sources: tuple[int, ...]) -> int | None:\n    return next((source for source in reversed(sources) if source <= layer_idx), None)"
+  ],
+  "columnsize": [
+    "a/models/deepseek_v41/cache_config.py",
+    171,
+    174,
+    "    aliases.append(draft_swa[slot_idx])\ncapacity = max(\n    kv_bytes + index_bytes + folded_bytes,\n    *(specs[name].unpadded_page_size_bytes for name in aliases),"
+  ],
+  "qread": [
+    "v/model_executor/models/qwen3.py",
+    167,
+    170,
+    "q, k = self.rotary_emb(positions, q, k)\nattn_output = self.attn(q, k, v)\noutput, _ = self.o_proj(attn_output)\nreturn output"
+  ],
+  "fullspec": [
+    "v/model_executor/layers/attention/attention.py",
+    663,
+    670,
+    "return FullAttentionSpec(\n    block_size=block_size,\n    num_kv_heads=self.num_kv_heads,\n    head_size=self.head_size,\n    head_size_v=self.head_size_v,\n    dtype=self.kv_cache_torch_dtype,\n    kv_quant_mode=quant_mode,\n)"
+  ],
+  "ashape": [
+    "a/attention/attention_v1.py",
+    116,
+    118,
+    "if envs_vllm.VLLM_KV_CACHE_LAYOUT in (\"LBHNC\", \"HND\"):\n    return (2, num_blocks, num_kv_heads, block_size, head_size)\nreturn (2, num_blocks, block_size, num_kv_heads, head_size)"
+  ],
+  "aswrite": [
+    "a/attention/attention_v1.py",
+    1195,
+    1202,
+    "DeviceOperator.reshape_and_cache(\n    key=key_to_cache,\n    value=value_to_cache,\n    key_cache=self.key_cache,\n    value_cache=self.value_cache,\n    slot_mapping=slots_to_cache,\n    use_bnsd=self.use_bnsd_kv_cache,\n)"
+  ],
+  "factory": [
+    "a/models/deepseek_v41/model.py",
+    238,
+    242,
+    "gate=self.gate,\nnum_experts=config.n_routed_experts,\ntop_k=config.num_experts_per_tok,\nhidden_size=config.hidden_size,\nintermediate_size=config.moe_intermediate_size,"
+  ],
+  "send": [
+    "a/ops/fused_moe/moe_comm_method.py",
+    159,
+    159,
+    "token_dispatch_output = self.token_dispatcher.token_dispatch(token_dispatch_input=token_dispatch_input)"
+  ],
+  "refresh": [
+    "a/distributed/eplb/eplb_state.py",
+    499,
+    501,
+    "if not is_profile and not self.is_async:\n    for model_state in self.model_states.values():\n        refresh_model_routing_tables(model_state)"
+  ],
+  "handoff": [
+    "v/model_executor/models/llama.py",
+    421,
+    423,
+    "assert intermediate_tensors is not None\nhidden_states = intermediate_tensors[\"hidden_states\"]\nresidual = intermediate_tensors[\"residual\"]"
+  ],
+  "sample": [
+    "a/distributed/eplb/eplb_state.py",
+    350,
+    359,
+    "is_sampling = getattr(self, \"_is_load_sampling_step\", False) and not is_dummy and not is_profile\nshould_collect = getattr(self, \"_should_collect_local_load\", False)\nself._is_load_sampling_step = False\nself._should_collect_local_load = False\nif self.uses_custom_load_stats:\n    self._discard_samples_from_old_mapping()\n    if not is_profile:\n        index = self._load_stats_window_write_index\n        has_sample = is_sampling and should_collect\n        self._local_load_collection_mask[index] = has_sample"
+  ],
+  "anchor": [
+    "a/spec_decode/dspark_proposer.py",
+    39,
+    43,
+    "self.sample_from_anchor = getattr(self.draft_model_config.hf_config, \"sample_from_anchor\", True)\nif self.sample_from_anchor:\n    self.num_query_per_req = self.num_speculative_tokens\nelse:\n    self.num_query_per_req = 1 + self.num_speculative_tokens"
+  ],
+  "gate": [
+    "a/models/deepseek_v41/model.py",
+    292,
+    298,
+    "router_input = hidden_states.float() if hidden_states_fp32 is None else hidden_states_fp32\nrouter_logits = F.linear(router_input, self.gate.weight)\nfused_moe_out = self.experts(\n    hidden_states=hidden_states,\n    router_logits=router_logits,\n    input_ids=input_ids,\n)"
+  ],
+  "ep": [
+    "a/models/deepseek_v41/model.py",
+    185,
+    191,
+    "self.n_redundant_experts = eplb_config.num_redundant_experts\nself.n_logical_experts = self.n_routed_experts\nself.n_physical_experts = self.n_logical_experts + self.n_redundant_experts\nself.n_local_physical_experts = self.n_physical_experts // self.ep_size\n\nself.physical_expert_start = self.ep_rank * self.n_local_physical_experts\nself.physical_expert_end = self.physical_expert_start + self.n_local_physical_experts"
+  ],
+  "comm": [
+    "a/ops/fused_moe/moe_comm_method.py",
+    181,
+    184,
+    "routed_out = self.token_dispatcher.token_combine(\n    hidden_states=mlp_output,\n    combine_metadata=token_dispatch_output.combine_metadata,\n)"
+  ],
+  "replica": [
+    "a/distributed/eplb/eplb_state.py",
+    105,
+    109,
+    "new_routing_table = _eplb_ops.build_expert_replica_routing_table(\n    logical_to_physical_map,\n    logical_replica_count,\n    get_ep_group().rank_in_group,\n)"
+  ],
+  "pp": [
+    "a/models/deepseek_v41/model.py",
+    963,
+    967,
+    "self.start_layer, self.end_layer, self.layers = make_layers(\n    config.num_hidden_layers,\n    lambda prefix: self.decoder_layer_cls(vllm_config, prefix, topk_indices_buffer=topk_indices_buffer),\n    prefix=f\"{prefix}.layers\",\n)"
+  ],
+  "split": [
+    "v/model_executor/models/utils.py",
+    875,
+    877,
+    "start_layer, end_layer = get_pp_indices(\n    num_hidden_layers, get_pp_group().rank_in_group, get_pp_group().world_size\n)"
+  ],
+  "runner": [
+    "a/worker/model_runner_v1.py",
+    793,
+    795,
+    "dspark_layer_ids = getattr(hf_config, \"dspark_target_layer_ids\", None)\nif dspark_layer_ids:\n    return tuple(i + 1 for i in dspark_layer_ids)"
+  ],
+  "hidden": [
+    "a/models/deepseek_v41/model.py",
+    1560,
+    1564,
+    "if layer.layer_idx + 1 in self.aux_hidden_state_layers:\n    aux_hidden_state = hidden_states.mean(dim=1)\n    if use_sequence_parallel:\n        aux_hidden_state = sp_all_gather(aux_hidden_state)[:full_num_tokens]\n    aux_hidden_states.append(aux_hidden_state)"
+  ],
+  "draftCfg": [
+    "a/models/deepseek_v41/dspark.py",
+    154,
+    157,
+    "self.block_size = int(config.dspark_block_size)\nself.target_layer_ids = list(config.dspark_target_layer_ids)\nself.num_dspark_layers = _get_dspark_num_mtp_layers(config)\nself.mtp_start_layer_idx = config.num_hidden_layers"
+  ],
+  "greedy": [
+    "v/v1/sample/rejection_sampler.py",
+    760,
+    761,
+    "token_id = target_argmax_id\nrejected = draft_token_id != target_argmax_id"
+  ]
+}

@@ -1,0 +1,1487 @@
+{
+  "usage": [
+    "deepinfra/docs",
+    "38fc693",
+    "chat/prompt-caching.mdx",
+    77,
+    86,
+    "响应中的 prompt_tokens 是输入数，completion_tokens 是输出数。total_tokens 是二者之和。prompt_tokens_details.cached_tokens 是输入中复用的部分，已经包含在 5,000 里。",
+    "{\n  \"usage\": {\n    \"prompt_tokens\": 5000,\n    \"completion_tokens\": 50,\n    \"total_tokens\": 5050,\n    \"prompt_tokens_details\": {\n      \"cached_tokens\": 4800\n    }\n  }\n}"
+  ],
+  "serve": [
+    "vllm",
+    "b279cf7c",
+    "vllm/entrypoints/openai/chat_completion/serving.py",
+    109,
+    113,
+    "把引擎提供的命中数装进响应，这一步只组织字段。",
+    "return PromptTokenUsageInfo(\n    cached_tokens=num_cached_tokens,\n    created_cache_tokens=num_cache_creation_tokens,\n    multimodal_tokens=mm_token_counts or None,\n)"
+  ],
+  "event": [
+    "deepinfra/kv-local-indexer",
+    "1d19de8",
+    "src/lib.rs",
+    152,
+    162,
+    "seq 为事件编号，blocks 描述存了哪些块，worker_id 标明事件来源。",
+    "let event = KvCacheEvent {\n    event_id: seq,\n    data: KvCacheEventData::Stored(KvCacheStoreData {\n        parent_hash: parent_hash.map(ExternalSequenceBlockHash::from),\n        start_position: None,\n        blocks,\n    }),\n    dp_rank,\n};\nlet tier = StorageTier::from_kv_medium_or_default(medium.as_deref());\nlet router_event = RouterEvent::with_storage_tier(worker_id, event, tier);"
+  ],
+  "recover": [
+    "deepinfra/kv-local-indexer",
+    "1d19de8",
+    "src/lib.rs",
+    243,
+    247,
+    "用起止序号查询索引事件，序列化的是查询结果。",
+    "py.allow_threads(move || {\n    let response = rt.block_on(inner.get_events_in_id_range(start, end));\n    serde_json::to_string(&response)\n        .map_err(|e| PyRuntimeError::new_err(format!(\"failed to serialize response: {e}\")))\n})"
+  ],
+  "v_event": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/core/block_pool.py",
+    386,
+    398,
+    "描述一批存入的块，包含前缀、词元、适配器和组号等信息。",
+    "return BlockStored(\n    block_hashes=block_hashes,\n    parent_block_hash=parent_block_hash,\n    token_ids=request.all_token_ids[start_token_idx:end_token_idx],\n    block_size=block_size,\n    lora_id=request.lora_request.adapter_id if request.lora_request else None,\n    medium=self.medium,\n    lora_name=request.lora_request.name if request.lora_request else None,\n    extra_keys=to_event_extra_keys(extra_keys_list),\n    group_idx=kv_cache_group_id,\n    session_id=request.session_id,\n    lookahead_token_ids=lookahead_token_ids,\n)"
+  ],
+  "mla": [
+    "deepinfra/vllm-deep-mla",
+    "cd092c39",
+    "vllm/model_executor/models/deepseek_v2.py",
+    465,
+    469,
+    "把投影结果拆成压缩内容和位置分量，前者归一化后送入 MLA。",
+    "kv_c, k_pe = self.kv_a_proj_with_mqa(hidden_states)[0].split(\n    [self.kv_lora_rank, self.qk_rope_head_dim], dim=-1)\nkv_c_normed = self.kv_a_layernorm(kv_c.contiguous())\nreturn self.mla_attn(hidden_states_or_q_c, kv_c_normed, k_pe, kv_cache,\n                     attn_metadata)"
+  ],
+  "backend": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/platform.py",
+    337,
+    338,
+    "按注意力配置选设备后端。只截取入口，后面还有兼容性检查。",
+    "def get_attn_backend_cls(cls, selected_backend, attn_selector_config, num_heads: int | None = None):\n    backend = _select_attn_backend_cls(attn_selector_config)"
+  ],
+  "engine": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/engine/core.py",
+    708,
+    713,
+    "有请求才排这一轮的工作，再把调度结果交给执行器。",
+    "if not self.scheduler.has_requests():\n    return {}, False\nscheduler_output = self.scheduler.schedule(self._should_throttle_prefills())\nif scheduler_output.total_num_scheduled_tokens > 0:\n    self.num_executed_steps += 1\nfuture = self.model_executor.execute_model(scheduler_output, non_block=True)"
+  ],
+  "worker": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/worker/worker.py",
+    1047,
+    1047,
+    "NPU 工作进程让模型运行器执行本轮任务，传入调度结果和中间张量。",
+    "output = self.model_runner.execute_model(scheduler_output, intermediate_tensors)"
+  ],
+  "ringSpec41": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/compressor.py",
+    43,
+    54,
+    "压缩器通过缓存层申请环形状态。",
+    "state_spec = AscendCircularBufferSpec if uses_a5_packed_cache() else CircularBufferSpec\nself.state_cache = DeepseekV41CacheLayer(\n    vllm_config,\n    f\"{prefix}.state_cache\",\n    state_spec(\n        block_size=STATE_RING_ROWS,\n        num_kv_heads=1,\n        head_size=2 * self.width,\n        dtype=torch.float32,\n        head_size_v=0,\n    ),\n)"
+  ],
+  "engramRead": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/engram/shared_rdma.py",
+    364,
+    374,
+    "按行读取量化表，再按原来的量化格式还原数值。",
+    "def lookup(self, table, indices, out, *, cpu_ids=None):\n    layer, spec, ids = self._lookup_ids(table, indices, cpu_ids)\n    self._transfer_rows(dict(op=\"lookup\", layer=layer, count=len(ids)), ids, len(ids) * spec[\"row_bytes\"])\n    if len(ids):\n        from vllm_ascend.ops.triton.engram_lookup import dequantize_packed_engram\n\n        dequantize_packed_engram(\n            self.buffer, out, len(ids), spec[\"row_bytes\"], spec[\"scale_dtype\"], spec.get(\"code_dtype\", \"I8\")\n        )\n    self._last_use = torch.npu.Event()\n    self._last_use.record(torch.npu.current_stream())"
+  ],
+  "stateAfterLoad": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/ascend_store_connector.py",
+    524,
+    532,
+    "共享池逐层加载路径先加载，再复制递归状态。",
+    "def wait_for_layer_load(self, layer_name: str) -> None:\n    if not self.use_layerwise:\n        return\n    assert self.connector_worker is not None\n    if self.shared_pool_enabled:\n        self._get_shared_transfer().load_layer(layer_name)\n        if self._mamba_state is not None:\n            self._mamba_state.do_mamba_copy_for_layer(layer_name)\n        return"
+  ],
+  "visionHit": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/distributed/ec_transfer/ec_connector/mooncake/store_client.py",
+    294,
+    300,
+    "留意实际加载数量，空结果也会返回。",
+    "if loaded:\n    copying = True\n    copy_event = self._copy_loaded_payloads(loaded, payloads, device)\n    copying = False\nif loaded:\n    logger.info(\"Loaded %d encoder output(s) from Mooncake Store\", len(loaded))\nreturn loaded"
+  ],
+  "lookup": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/core/sched/scheduler.py",
+    1305,
+    1312,
+    "先扣掉本地不足整块的尾部，再问连接器能新增多少个位置。",
+    "block_aligned_local = (\n    num_new_local_computed_tokens - partial_tail\n)\next_tokens, load_kv_async = (\n    self.connector.get_num_new_matched_tokens(\n        request, block_aligned_local\n    )\n)"
+  ],
+  "query": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py",
+    284,
+    288,
+    "查询失败或没有命中时，返回零个外部位置，也不用异步等待读取。",
+    "reuse_limit = self._lookup_reuse_limit(request)\nlookup_result = self._lookup_external_hit_tokens(request, num_computed_tokens, reuse_limit)\nif lookup_result is None or not lookup_result.hit_length:\n    return 0, False\nnum_external_hit_tokens = lookup_result.hit_length"
+  ],
+  "gain": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py",
+    297,
+    302,
+    "在上面的普通分支里，全命中时留一个位置。最后一行只取超出本地的部分。",
+    "    if num_external_hit_tokens == request.num_tokens:\n        num_external_hit_tokens -= 1\n    if len(self.cacheable_group_ids) != len(self.original_block_size):\n        num_external_hit_tokens = self._floor_to_cache_transfer_granularity(num_external_hit_tokens)\n\nneed_to_allocate = max(0, num_external_hit_tokens - num_computed_tokens)"
+  ],
+  "policy": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/cache_config.py",
+    47,
+    53,
+    "查找、保存、异步加载是独立判断，角色会影响默认值。",
+    "extra = transfer.kv_connector_extra_config\nself.kv_role = transfer.kv_role\nself.enable_lookup = extra.get(\"enable_lookup\", self.kv_role != \"kv_consumer\")\nself.save_decode_cache = extra.get(\"save_decode_cache\", False)\nself.can_put = is_kv_save_role(self.kv_role, self.save_decode_cache)\nself.capacity_only = is_capacity_only(vllm_config)\nself.load_async = extra.get(\"load_async\", False)"
+  ],
+  "put": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/backend/mooncake_backend.py",
+    843,
+    845,
+    "把多个缓冲区写入存储，逐项统计负的错误码。",
+    "res = self.store.batch_put_from_multi_buffers(keys, addrs, sizes, config)\nfailed_codes = [int(value) for value in res if value < 0]\nfailed_count = len(failed_codes)"
+  ],
+  "get": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/backend/mooncake_backend.py",
+    896,
+    899,
+    "按键取回字节到指定地址。检查每项返回值，不能只数键。",
+    "res = self.store.batch_get_into_multi_buffers(keys, addrs, sizes)\nres_list = list(res)\nfailed_codes = [int(value) for value in res_list if value < 0]\nfailed_count = len(failed_codes)"
+  ],
+  "step": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/core/sched/scheduler.py",
+    909,
+    913,
+    "先限制长输入的单轮工作量，再看全轮的两个剩余预算。",
+    "if 0 < long_prefill_token_threshold < num_new_tokens:\n    num_new_tokens = long_prefill_token_threshold\nnum_new_tokens = min(\n    num_new_tokens, token_budget, input_budget - draft_slots\n)"
+  ],
+  "deduct": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/core/sched/scheduler.py",
+    1106,
+    1108,
+    "记下请求本轮获准的位置数。草稿还会占用额外输入槽。",
+    "num_scheduled_tokens[request_id] = num_new_tokens\ntoken_budget -= num_new_tokens\ninput_budget -= num_new_tokens + draft_slots"
+  ],
+  "chunk": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/core/sched/scheduler.py",
+    1544,
+    1554,
+    "等待队列里的长输入若不能分块，在这个分支会停止继续接单。",
+    "if (\n    not self.scheduler_config.enable_chunked_prefill\n    and num_new_tokens > request_token_budget\n    and not self.is_mm_encoder_only\n):\n    # If chunked_prefill is disabled,\n    # we can stop the scheduling here.\n    break\n\nnum_new_tokens = min(num_new_tokens, request_token_budget)\nassert num_new_tokens > 0"
+  ],
+  "sampling": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/worker/gpu/sample/sampler.py",
+    266,
+    271,
+    "按请求找到温度，缩放分数后再应用最小概率过滤。",
+    "self.sampling_states.apply_temperature(\n    logits, expanded_idx_mapping, idx_mapping_np\n)\n\n# Apply min_p in place.\nself.sampling_states.apply_min_p(logits, expanded_idx_mapping, idx_mapping_np)"
+  ],
+  "scale": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/worker/v2/sample/gumbel.py",
+    146,
+    151,
+    "已经缩放过就跳过除法。温度为零时，下面的随机分支也会跳过。",
+    "if temp != 0.0 and APPLY_TEMPERATURE:\n    logits = logits / temp\n\nif temp != 0.0:\n    # Calculate the seed for gumbel noise.\n    seed = tl.load(seeds_ptr + req_state_idx)"
+  ],
+  "noise": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/worker/v2/sample/gumbel.py",
+    163,
+    171,
+    "非零温度分支为各候选加随机扰动，再找每一小块的最高分。",
+    "    r = tl.rand(gumbel_seed, block).to(tl.float32)\n    gumbel_noise = -tl.log(-tl.log(r + 1e-20) + 1e-20)\n\n    # Apply gumbel noise.\n    logits = tl.where(mask, logits + gumbel_noise, float(\"-inf\"))\n\nidx = tl.argmax(logits, axis=0)\ntoken_id = block_idx * BLOCK_SIZE + idx\nvalue = tl.max(logits, axis=0)"
+  ],
+  "client": [
+    "vllm",
+    "b279cf7c",
+    "vllm/benchmarks/lib/endpoint_request_func.py",
+    290,
+    300,
+    "首个有效分片与起点相减，后续分片则与上一次的时间相减。",
+    "timestamp = time.perf_counter()\n# First token\nif not first_chunk_received:\n    first_chunk_received = True\n    output.ttft = timestamp - st\n\n# Decoding phase\nelse:\n    output.itl.append(timestamp - most_recent_timestamp)\n\nmost_recent_timestamp = timestamp"
+  ],
+  "tpot": [
+    "vllm",
+    "b279cf7c",
+    "vllm/benchmarks/lib/utils.py",
+    161,
+    165,
+    "先扣掉等首个输出的时间。输出少于两个时没有后续间隔。",
+    "def compute_tpot(latency: float, ttft: float, output_len: int) -> float | None:\n    \"\"\"Mean time per output token after the first; None if output_len <= 1.\"\"\"\n    if output_len <= 1:\n        return None\n    return (latency - ttft) / (output_len - 1)"
+  ],
+  "stats": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/metrics.py",
+    67,
+    71,
+    "此处只累计加载耗时和键数。耗时单位是秒，键数不能直接换成词元数。",
+    "def record_operation(self, operation: str, duration_seconds: float, num_keys: int) -> None:\n    if operation != \"load_get\":\n        return\n    self.data.setdefault(\"load_get_duration_seconds\", []).append(duration_seconds)\n    self.data[\"load_get_keys\"] = self.data.get(\"load_get_keys\", 0) + num_keys"
+  ],
+  "col": [
+    "vllm",
+    "b279cf7c",
+    "vllm/model_executor/layers/linear.py",
+    507,
+    509,
+    "每张卡读完整输入，分担部分输出特征。",
+    "self.input_size_per_partition = input_size\nself.output_size_per_partition = divide(output_size, self.tp_size)\nself.output_partition_sizes = [self.output_size_per_partition]"
+  ],
+  "row": [
+    "vllm",
+    "b279cf7c",
+    "vllm/model_executor/layers/linear.py",
+    1775,
+    1778,
+    "得到组内编号与组大小，每张卡只读一部分输入特征。",
+    "self.tp_rank = get_tensor_model_parallel_rank() if not disable_tp else 0\nself.tp_size = get_tensor_model_parallel_world_size() if not disable_tp else 1\nself.input_size_per_partition = divide(input_size, self.tp_size)\nself.output_size_per_partition = output_size"
+  ],
+  "sum": [
+    "vllm",
+    "b279cf7c",
+    "vllm/model_executor/layers/linear.py",
+    1884,
+    1890,
+    "各卡先算局部结果，需要还原且有多卡时才跨卡求和。",
+    "apply = partial(self.quant_method.apply, self, bias=bias_)\noutput_parallel = apply_flattened(apply, input_parallel)\n\nif self.reduce_results and self.tp_size > 1:\n    output = tensor_model_parallel_all_reduce(output_parallel)\nelse:\n    output = output_parallel"
+  ],
+  "npu_sum": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/linear_op.py",
+    74,
+    79,
+    "这个预量化分支要求输入先分片。偏置只在第零卡加一次。",
+    "if not layer.input_is_parallel and layer.tp_size > 1:\n    raise ValueError(\"Prequantized row-parallel input must be sharded before quantization\")\nbias = layer.bias if layer.tp_rank == 0 and not layer.skip_bias_add else None\noutput = layer.quant_method.apply(layer, activation, bias=bias)\nif layer.reduce_results and layer.tp_size > 1:\n    output = tensor_model_parallel_all_reduce(output)"
+  ],
+  "bound": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/request.py",
+    362,
+    366,
+    "至少留一个位置算下一个词的分数，额外限制可能让可复用长度更小。",
+    "def get_max_cache_hit_length(self, bound: int | None = None) -> int:\n    \"\"\"Longest prefix cache hit allowed, optionally tightened by bound.\"\"\"\n    # The last token is always recomputed to produce logits.\n    limits = (self.num_tokens - 1, self.prefix_cache_hit_limit, bound)\n    return min(limit for limit in limits if limit is not None)"
+  ],
+  "longest": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/core/kv_cache_manager.py",
+    502,
+    507,
+    "把长度上限交给协调器，同时拿回块、可跳过的位置数以及未缓存信息。",
+    "max_cache_hit_length = request.get_max_cache_hit_length(max_cache_hit_length)\ncomputed_blocks, num_new_computed_tokens, num_uncached = (\n    self.coordinator.find_longest_cache_hit(\n        request.block_hashes, max_cache_hit_length, request.num_tokens\n    )\n)"
+  ],
+  "send": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py",
+    2110,
+    2114,
+    "有计算好的块要发出时登记该请求，暂缓释放它占用的块。",
+    "computed_block_lens = [len(block_id_list) for block_id_list in computed_block_ids]\ndelay_free_blocks = sum(computed_block_lens) > 0\nif delay_free_blocks:\n    logger.info(\"Delaying free of %d blocks for request %s\", sum(computed_block_lens), request.request_id)\n    self._reqs_need_send[request.request_id] = time.time()"
+  ],
+  "receive": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py",
+    1992,
+    1999,
+    "远端已做预填充。减掉本地已有的长度，正数表示要等待异步接收。",
+    "if params is not None and params.get(\"do_remote_prefill\"):\n    # Remote prefill: get all prompt blocks from remote.\n    token_ids = request.prompt_token_ids or []\n    actual = self._state_prefill_token_count(len(token_ids))\n    params[\"num_computed_tokens\"] = num_computed_tokens\n    count = max(actual - num_computed_tokens, 0)\n    if count > 0:\n        return count, True"
+  ],
+  "truncate": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py",
+    1919,
+    1924,
+    "特定状态模型会截去末位，其他情况下使用全部输入长度。",
+    "def _state_prefill_token_count(self, num_prompt_tokens: int) -> int:\n    \"\"\"D-side only. Returns N-1 for Mamba models since the decoder\n    always recomputes the last token and must start from h(N-1).\"\"\"\n    if self.need_truncate and num_prompt_tokens > 1:\n        return num_prompt_tokens - 1\n    return num_prompt_tokens"
+  ],
+  "poolroute": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/worker/worker.py",
+    1047,
+    1049,
+    "这条分支在执行后还没有结果且模型做池化时，调用运行器的 pool。",
+    "output = self.model_runner.execute_model(scheduler_output, intermediate_tensors)\nif self.model_runner.is_pooling_model and output is None:\n    output = self.model_runner.pool()  # type: ignore"
+  ],
+  "first": [
+    "vllm",
+    "b279cf7c",
+    "vllm/model_executor/layers/pooler/seqwise/methods.py",
+    44,
+    48,
+    "首位池化要找到每条样本的首行。这个实现会拒绝不完整的预填充。",
+    "pooling_cursor = pooling_metadata.get_pooling_cursor()\nif pooling_cursor.is_partial_prefill():\n    raise RuntimeError(\"partial prefill is not supported with CLS pooling\")\n\nreturn hidden_states[pooling_cursor.first_token_indices_gpu]"
+  ],
+  "last": [
+    "vllm",
+    "b279cf7c",
+    "vllm/model_executor/layers/pooler/seqwise/methods.py",
+    57,
+    58,
+    "按每条请求最后一个有效位置取向量。",
+    "pooling_cursor = pooling_metadata.get_pooling_cursor()\nreturn hidden_states[pooling_cursor.last_token_indices_gpu]"
+  ],
+  "mean": [
+    "vllm",
+    "b279cf7c",
+    "vllm/model_executor/layers/pooler/seqwise/methods.py",
+    82,
+    86,
+    "在批次不变性分支，按每条请求的长度切开、逐列相加，再分别求平均。",
+    "if envs.VLLM_BATCH_INVARIANT:\n    # index_add_ is nondeterministic on GPUs, so reduce each sequence alone.\n    segments = hidden_states.split(prompt_lens_cpu.tolist())\n    sums = torch.stack([s.sum(dim=0, dtype=torch.float32) for s in segments])\n    return sums / prompt_lens.unsqueeze(1)"
+  ],
+  "oldstep": [
+    "deepinfra/vllm-deep-mla",
+    "cd092c39",
+    "vllm/engine/llm_engine.py",
+    1330,
+    1334,
+    "当前批次没有剩余步骤时，才让对应的虚拟引擎重新排一轮计划。",
+    "if not self._has_remaining_steps(seq_group_metadata_list):\n    # Schedule iteration\n    (seq_group_metadata_list, scheduler_outputs,\n     allow_async_output_proc\n     ) = self.scheduler[virtual_engine].schedule()"
+  ],
+  "oldrun": [
+    "deepinfra/vllm-deep-mla",
+    "cd092c39",
+    "vllm/engine/llm_engine.py",
+    1384,
+    1385,
+    "把这轮要执行的请求交给执行器，拿回模型输出。",
+    "outputs = self.model_executor.execute_model(\n    execute_model_req=execute_model_req)"
+  ],
+  "oldwidth": [
+    "deepinfra/vllm-deep-mla",
+    "cd092c39",
+    "vllm/config.py",
+    748,
+    750,
+    "开启 DeepSeek MLA 后，这条路径把压缩内容的宽度当作 head_size。",
+    "if self.is_deepseek_mla:\n    if self.use_mla:\n        return self.hf_text_config.kv_lora_rank"
+  ],
+  "oldpass": [
+    "deepinfra/vllm-deep-mla",
+    "cd092c39",
+    "vllm/worker/cache_engine.py",
+    73,
+    74,
+    "看最后一个参数，传给后端的正是前面得到的 head_size。",
+    "kv_cache_shape = self.attn_backend.get_kv_cache_shape(\n    num_blocks, self.block_size, self.num_kv_heads, self.head_size)"
+  ],
+  "oldshape": [
+    "deepinfra/vllm-deep-mla",
+    "cd092c39",
+    "vllm/attention/backends/triton_mla.py",
+    59,
+    67,
+    "旧后端按压缩宽度的八分之一推算位置宽度，最后返回一个三维形状。",
+    "def get_kv_cache_shape(\n        num_blocks: int,\n        block_size: int,\n        num_kv_heads: int,  # assumed to be 1 for MLA\n        kv_lora_rank: int,  # passed via head_size\n) -> Tuple[int, ...]:\n    # TODO(lucas): remove hardcoding k_pe size as 1/8th of kv_lora_rank\n    k_pe_size = kv_lora_rank // 8\n    return (num_blocks, block_size, kv_lora_rank + k_pe_size)"
+  ],
+  "awidth": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/attention/mla_v1.py",
+    185,
+    190,
+    "两个宽度都由缓存规格给出。先检查容量，再检查内核块长能否整除管理器的块长。",
+    "width = spec.kv_lora_rank + spec.qk_rope_head_dim\nif width > spec.head_size:\n    raise ValueError(\"MLA component widths exceed the cache head size.\")\nblock_size = spec.block_size if kernel_block_size is None else kernel_block_size\nif block_size <= 0 or spec.block_size % block_size:\n    raise ValueError(\"MLA kernel block size must divide the manager block size.\")"
+  ],
+  "ashape": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/attention/mla_v1.py",
+    193,
+    198,
+    "共同的前三维是块数、每块位置数、头数。按布局给出一份或两份形状和数据类型。",
+    "blocks, heads, states, _ = compute_layer_kv_cache_shape_bytes(spec, num_blocks, kernel_block_size)\nprefix = (blocks, states, heads)\nif spec.mla_cache_layout == \"token_interleaved\":\n    return ((*prefix, width),), (spec.dtype,)\nshapes = ((*prefix, spec.kv_lora_rank), (*prefix, spec.qk_rope_head_dim))\nreturn shapes, (spec.dtype, spec.dtype)"
+  ],
+  "replay_buf": [
+    "vllm",
+    "b279cf7c",
+    "vllm/distributed/kv_events.py",
+    359,
+    359,
+    "回放缓冲区最多保留 buffer_steps 批事件。更早的批次会被挤掉。",
+    "self._buffer = deque[tuple[int, bytes]](maxlen=buffer_steps)"
+  ],
+  "replay": [
+    "vllm",
+    "b279cf7c",
+    "vllm/distributed/kv_events.py",
+    561,
+    571,
+    "先读出订阅方要的起点，再把缓冲区中从这个编号开始的批次发回，最后发送结束标记。",
+    "client_id, _, start_seq_bytes = frame\nstart_seq = int.from_bytes(start_seq_bytes, \"big\")\n\nfor seq, buf in self._buffer:\n    if seq >= start_seq:\n        # Subscriber receives (topic, seq_bytes, payload)\n        self._replay.send_multipart(\n            (client_id, b\"\", self._topic_bytes, seq.to_bytes(8, \"big\"), buf)\n        )\n# Send end of sequence marker\nself._replay.send_multipart((client_id, b\"\", b\"\", self.END_SEQ, b\"\"))"
+  ],
+  "alloc": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py",
+    370,
+    375,
+    "有外部增量时，按组取得 B 本地的块编号，和请求一起登记。",
+    "local_block_ids: list[list[int]] = [[] for _ in self.kv_cache_group_ids]\nif num_external_tokens > 0:\n    local_block_ids = normalize_block_ids_by_group(blocks.get_block_ids())\n\nself._unfinished_requests[request.request_id] = (request, local_block_ids)\nself._newly_allocated_req_ids.add(request.request_id)"
+  ],
+  "permit": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py",
+    411,
+    413,
+    "新增长度核对通过后，允许发起加载。若启用异步模式，还会记下要跟踪的请求。",
+    "self.load_specs[request.request_id].can_load = True\nif self.load_async:\n    self._async_loading_req_ids.add(request.request_id)"
+  ],
+  "worker_load": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py",
+    1634,
+    1642,
+    "逐条查看本轮请求。缺少加载计划或未允许加载时，记录原因并跳过这一条。",
+    "for request in metadata.requests:\n    load_spec = request.load_spec\n    if load_spec is None or not load_spec.can_load:  # load =0\n        logger.debug(\n            \"KV pool worker skip get req=%s reason=%s\",\n            request.req_id,\n            \"no_load_spec\" if load_spec is None else f\"can_load={load_spec.can_load}\",\n        )\n        continue"
+  ],
+  "disk": [
+    "vllm",
+    "b279cf7c",
+    "vllm/model_executor/model_loader/weight_utils.py",
+    569,
+    571,
+    "索引左边是权重名，右边是分片文件名。对文件路径去重，多个张量可能在同一个文件里。",
+    "with open(index_file_name) as f:\n    weight_map = json.load(f)[\"weight_map\"]\nfiles = {os.path.join(hf_folder, name) for name in weight_map.values()}"
+  ],
+  "flatten": [
+    "vllm",
+    "b279cf7c",
+    "vllm/transformers_utils/configs/deepseek_v41.py",
+    29,
+    36,
+    "把文本配置的可写字段放到当前配置对象上。跳过子模型类型和只读属性。",
+    "for key, value in text_config.items():\n    if key == \"model_type\":\n        continue\n    # Skip read-only properties (e.g. is_encoder_decoder)\n    attr = getattr(type(self), key, None)\n    if isinstance(attr, property) and attr.fset is None:\n        continue\n    setattr(self, key, value)"
+  ],
+  "regv": [
+    "vllm",
+    "b279cf7c",
+    "vllm/model_executor/models/registry.py",
+    397,
+    400,
+    "用架构名找到 vLLM 内置的模块和类。这里仍要检查平台插件的注册。",
+    "\"DeepseekV41ForCausalLM\": (\n    \"vllm.models.deepseek_v41\",\n    \"DeepseekV41ForCausalLM\",\n),"
+  ],
+  "rega": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/__init__.py",
+    113,
+    116,
+    "昇腾插件注册同一个名字。冒号前是模块路径，后面是类名。",
+    "ModelRegistry.register_model(\n    \"DeepseekV41ForCausalLM\",\n    \"vllm_ascend.models.deepseek_v41.vl_model:AscendDeepseekV41ForCausalLM\",\n)"
+  ],
+  "lang": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/vl_model.py",
+    68,
+    68,
+    "先记住包装类为文本部分选择的实现。",
+    "language_model_cls = AscendDeepseekV41LLMForCausalLM"
+  ],
+  "delegate": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/vl_model.py",
+    323,
+    329,
+    "包装层把词元编号、位置和可选的中间结果交给语言模型。",
+    "return self.language_model(\n    input_ids,\n    positions,\n    intermediate_tensors,\n    inputs_embeds,\n    **kwargs,\n)"
+  ],
+  "cls": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/model.py",
+    2612,
+    2614,
+    "在语言模型里，model_cls 指向包含解码层的主干类。",
+    "class AscendDeepseekV41LLMForCausalLM(nn.Module, DeepseekV41MixtureOfExperts, SupportsPP, SupportsLoRA, SupportsEagle3):\n    packed_modules_mapping = {\"gate_up_proj\": [\"gate_proj\", \"up_proj\"]}\n    model_cls = DeepseekV41Model"
+  ],
+  "emb": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/model.py",
+    1839,
+    1840,
+    "按编号查嵌入表，每个输入位置先得到一行向量。",
+    "def embed_input_ids(self, input_ids):\n    return self.embed_tokens(input_ids)"
+  ],
+  "expand": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/model.py",
+    2495,
+    2498,
+    "流水线首段给每个位置增加多路残差维度。pre_mix 初始只选中第 0 路。",
+    "if pp_group.is_first_rank:\n    hidden_states = hidden_states.unsqueeze(1).repeat(1, self.hc_mult, 1)\n    pre_mix = hidden_states.new_zeros(hidden_states.shape[0], self.hc_mult, dtype=torch.float32)\n    pre_mix[:, 0] = 1.0"
+  ],
+  "runlayer": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/model.py",
+    2561,
+    2563,
+    "把位置、层间状态和混合信息传到这一层，接住更新后的两份结果。",
+    "hidden_states, pre_mix = layer(\n    positions, hidden_states, pre_mix, None, input_ids=input_ids, next_layer=next_layer, mhc_state=mhc_state\n)"
+  ],
+  "collapse": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/model.py",
+    2586,
+    2587,
+    "最后一段先合并多路残差，再做归一化。",
+    "hidden_states = last_layer.hc_collapse(hidden_states, pre_mix)\nhidden_states = self.norm(hidden_states)"
+  ],
+  "lmhead": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/model.py",
+    2863,
+    2868,
+    "用输出投影和分数处理器计算候选分数。选取下一个编号发生在后续步骤。",
+    "def compute_logits(\n    self,\n    hidden_states: torch.Tensor,\n) -> torch.Tensor | None:\n    logits = self.logits_processor(self.lm_head, hidden_states)\n    return logits"
+  ],
+  "norminput": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/model.py",
+    1352,
+    1354,
+    "先从多路状态混出当前输入，再归一化。另存的混合信息用于后续写回。",
+    "def _prepare_attention_input(self, hidden_states, pre_mix):\n    x, post, comb, pre = self.hc_pre(hidden_states, self.hc_attn_fn, self.hc_attn_scale, self.hc_attn_base, pre_mix)\n    return self.input_layernorm(x), MHCMixes(pre=pre, post=post, comb=comb)"
+  ],
+  "attcall": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/model.py",
+    1420,
+    1427,
+    "两条分支都做注意力，区别在于是否已有投影结果。单卡示例略过序列并行的通信。",
+    "if packed_qkv is None:\n    x = self.self_attn(positions, x, llama_4_scaling)\nelse:\n    x = self.self_attn(positions, x, llama_4_scaling, packed_qkv=packed_qkv)\nif self.use_sequence_parallel and not getattr(self, \"fuse_o_proj_mm_reduce_scatter\", False):\n    x = sp_reduce_scatter(x)\nimage_token_mask = mhc_state.image_token_mask if mhc_state is not None else None\nresidual, x, ffn_mixes = self._forward_ffn(x, hidden_states, attn_mixes, input_ids, image_token_mask)"
+  ],
+  "ffcall": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/model.py",
+    1344,
+    1350,
+    "这里从普通分支中间开始。先更新残差，再准备前馈输入。缩进退回处调用专家网络。",
+    "    residual = self.hc_post(x, residual, attn_mixes.post, attn_mixes.comb)\n    x, post, comb, pre = self.hc_pre(\n        residual, self.hc_ffn_fn, self.hc_ffn_scale, self.hc_ffn_base, attn_mixes.pre\n    )\n    x = norm(x)\nx = self.mlp(x, input_ids=input_ids, already_sequence_parallel=self.use_sequence_parallel)\nreturn residual, x, MHCMixes(pre=pre, post=post, comb=comb)"
+  ],
+  "proj": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/model.py",
+    524,
+    529,
+    "dim 是整行宽度，head_dim 是单个头的宽度。每卡查询头数还与并行度有关。",
+    "self.dim = config.hidden_size\nself.n_heads = config.num_attention_heads\nself.n_local_heads = config.num_attention_heads // tp_size\nself.q_lora_rank = config.q_lora_rank\nself.o_lora_rank = config.o_lora_rank\nself.head_dim = config.head_dim"
+  ],
+  "wkv": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/model.py",
+    559,
+    566,
+    "线性层把输入宽度 dim 映射到 head_dim。没有偏置，权重在这条路径上复制。",
+    "self.wkv = ReplicatedLinear(\n    self.dim,\n    self.head_dim,\n    bias=False,\n    quant_config=quant_config,\n    prefix=f\"{prefix}.wkv\",\n    return_bias=False,\n)"
+  ],
+  "splitwidth": [
+    "vllm",
+    "b279cf7c",
+    "vllm/model_executor/models/qwen3.py",
+    164,
+    166,
+    "在这个普通注意力实现中，查询和 KV 分别由各自的本地头数乘头宽得到。",
+    "self.head_dim = head_dim or hidden_size // self.total_num_heads\nself.q_size = self.num_heads * self.head_dim\nself.kv_size = self.num_kv_heads * self.head_dim"
+  ],
+  "gqa": [
+    "vllm",
+    "b279cf7c",
+    "vllm/model_executor/models/qwen3.py",
+    218,
+    219,
+    "一次投影先合并计算，随后沿末维切成 Q、K、V 三段。",
+    "qkv, _ = self.qkv_proj(hidden_states)\nq, k, v = qkv.split([self.q_size, self.kv_size, self.kv_size], dim=-1)"
+  ],
+  "role": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/model.py",
+    730,
+    735,
+    "逐层寻找最近的来源。压缩层缺少来源或与来源的压缩比不一致就报错。",
+    "roles: list[DeepseekV41LayerRole] = []\nfor layer_idx, ratio in enumerate(ratios):\n    kv_source = _latest_source(layer_idx, kv_sources) if ratio else None\n    index_source = _latest_source(layer_idx, index_sources) if ratio else None\n    if ratio and (kv_source is None or index_source is None or ratios[kv_source] != ratio):\n        raise ValueError(f\"DeepSeek V4.1 layer {layer_idx} has an invalid KV/index source or compression ratio.\")"
+  ],
+  "expertcfg": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/model.py",
+    345,
+    351,
+    "专家总数决定有哪些参数可用，top_k 决定每个位置选择几个路由专家。共享分支单独传入。",
+    "self.experts = FusedMoEFactory(\n    shared_experts=self.shared_experts,\n    gate=self.gate,\n    num_experts=config.n_routed_experts,\n    top_k=config.num_experts_per_tok,\n    hidden_size=config.hidden_size,\n    intermediate_size=config.moe_intermediate_size,"
+  ],
+  "hashroute": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/model.py",
+    320,
+    320,
+    "部分靠前的非草稿层可以使用按编号查表的路由，判断条件要结合层号。",
+    "self.hash = layer_idx < config.num_hash_layers and not is_draft_layer"
+  ],
+  "readweights": [
+    "vllm",
+    "b279cf7c",
+    "vllm/model_executor/model_loader/weight_utils.py",
+    1243,
+    1248,
+    "普通分片读取路径遍历张量名，跳过不归本进程的权重，逐一交出名称和数值。",
+    "with safe_open(st_file, framework=\"pt\") as f:\n    for name in f.keys():  # noqa: SIM118\n        if should_skip_weight(name, local_expert_ids):\n            continue\n        param = f.get_tensor(name)\n        yield name, param"
+  ],
+  "loadlang": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/vl_model.py",
+    365,
+    366,
+    "语言模型接收筛出的文本权重，返回的已加载名称再补上外层前缀。",
+    "loaded_language = self.language_model.load_weights(language_weights())\nreturn loaded_vision | {f\"language_model.{name}\" for name in loaded_language}"
+  ],
+  "heads": [
+    "vllm",
+    "b279cf7c",
+    "vllm/model_executor/models/qwen3.py",
+    154,
+    163,
+    "头数足够时均分 KV 头，少于卡数时检查能否整组复制。",
+    "self.total_num_kv_heads = num_kv_heads\nif self.total_num_kv_heads >= tp_size:\n    # Number of KV heads is greater than TP size, so we partition\n    # the KV heads across multiple tensor parallel GPUs.\n    assert self.total_num_kv_heads % tp_size == 0\nelse:\n    # Number of KV heads is less than TP size, so we replicate\n    # the KV heads across multiple tensor parallel GPUs.\n    assert tp_size % self.total_num_kv_heads == 0\nself.num_kv_heads = max(1, self.total_num_kv_heads // tp_size)"
+  ],
+  "specentry": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/attention/dsa_v41.py",
+    2240,
+    2241,
+    "向框架返回这份缓存的规格，用于确定该怎样管理空间。",
+    "def get_kv_cache_spec(self, vllm_config):\n    return self.spec"
+  ],
+  "backendentry": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/attention/dsa_v41.py",
+    2270,
+    2277,
+    "按规格选后端。环形状态和滑动窗口会走到不同的实现。",
+    "def get_attn_backend(self):\n    spec = self.spec\n\n    if isinstance(spec, CircularBufferSpec):\n        return DeepseekV41StateBackend\n\n    if isinstance(spec, AscendSlidingWindowMLASpec):\n        return DeepseekV41SWABackend"
+  ],
+  "qcfg": [
+    "vllm",
+    "b279cf7c",
+    "vllm/model_executor/models/qwen3.py",
+    254,
+    259,
+    "对照普通解码层构造函数，注意查询头数与 KV 头数从不同字段取得。",
+    "self.self_attn = Qwen3Attention(\n    hidden_size=self.hidden_size,\n    num_heads=config.num_attention_heads,\n    max_position=config.max_position_embeddings,\n    num_kv_heads=config.num_key_value_heads,\n    rms_norm_eps=config.rms_norm_eps,"
+  ],
+  "buildbody": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/model.py",
+    2688,
+    2688,
+    "这里的 self 是语言模型。它把 model_cls 指向的主干实例保存为 self.model。",
+    "self.model = self.model_cls(vllm_config=vllm_config, prefix=maybe_prefix(prefix, \"model\"))"
+  ],
+  "callbody": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/model.py",
+    2796,
+    2807,
+    "这里截取语言模型 forward 的常规返回路径。先调用主干，等主干算完才能执行 return。",
+    "return self.model(\n    input_ids,\n    positions,\n    intermediate_tensors,\n    inputs_embeds,\n    engram_lookups=engram_lookups,\n    engram_mask=engram_mask,\n    engram_pending=engram_pending,\n    engram_graph_events=engram_graph_events,\n    lookback_token_ids=lookback_token_ids,\n    engram_mask_ready_event=engram_mask_ready_event,\n)"
+  ],
+  "choserows": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/routed_experts.py",
+    509,
+    513,
+    "左侧同时接收权重和编号，二者按位置配对。每行取几个由路由器的配置决定。",
+    "topk_weights, topk_ids = self.router._select_experts(\n    hidden_states=hidden_states,\n    router_logits=router_logits,\n    input_ids=input_ids,\n)"
+  ],
+  "receivewave": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/engine/core.py",
+    2913,
+    2926,
+    "收到协调器的开始消息。根据当前配置，某些进程可以忽略它。",
+    "if request_type == EngineCoreRequestType.START_DP_WAVE:\n    if self.ignore_start_dp_wave:\n        return\n    new_wave, exclude_eng_index = request\n    if exclude_eng_index != self.engine_index and (\n        new_wave >= self.current_wave\n    ):\n        self.current_wave = new_wave\n        if not self.engines_running:\n            logger.debug(\n                \"EngineCore starting idle loop for wave %d.\",\n                new_wave,\n            )\n            self.engines_running = True"
+  ],
+  "layerloop": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/model.py",
+    2504,
+    2504,
+    "只遍历当前流水段负责的层。单段文本主干示例从第 0 层走到第 39 层。",
+    "for layer in islice(self.layers, self.start_layer, self.end_layer):"
+  ],
+  "whichmlp": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/model.py",
+    1214,
+    1220,
+    "这里在构造解码层。记下 mlp 的实际类型，后面看到 self.mlp(...) 就知道去哪读。",
+    "self.mlp = DeepseekV41MoE(\n    config=config,\n    parallel_config=parallel_config,\n    quant_config=quant_config,\n    prefix=f\"{prefix}.mlp\",\n    is_draft_layer=is_draft_layer,\n)"
+  ],
+  "gaterow": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/model.py",
+    438,
+    443,
+    "从 if 处读条件。内部路由让专家模块接收特征，外部路由才在这里调用 gate 计算分数。",
+    "router_logits = hidden_states if self.experts.is_internal_router else self.gate(hidden_states)\nfused_moe_out = self.experts(\n    hidden_states=hidden_states,\n    router_logits=router_logits,\n    input_ids=input_ids,\n)"
+  ],
+  "dispatchrow": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/moe_comm_method.py",
+    178,
+    187,
+    "把专家编号、输入向量等打包成分发器要求的格式。",
+    "token_dispatch_input = build_token_dispatch_input(\n    fused_experts_input=fused_experts_input,\n)\ntoken_dispatch_output = self.token_dispatcher.token_dispatch(token_dispatch_input=token_dispatch_input)\n\nmlp_compute_input = build_mlp_compute_input(\n    fused_experts_input=fused_experts_input,\n    token_dispatch_output=token_dispatch_output,\n    moe_config=self.moe_config,\n)"
+  ],
+  "combinerow": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/moe_comm_method.py",
+    188,
+    199,
+    "先看后端使用哪种计算接口。两条分支都得到本卡专家输出。",
+    "if quant_method is None:\n    # Legacy path (310P): the comm method overrides ``_apply_mlp`` with\n    # its own MLP implementation.\n    mlp_output, before_gmm2_evt = self._apply_mlp(mlp_compute_input)\nelse:\n    mlp_output, before_gmm2_evt = apply_moe_mlp(mlp_compute_input, quant_method)\n\nbefore_combine_evt = maybe_record_event()\nrouted_out = self.token_dispatcher.token_combine(\n    hidden_states=mlp_output,\n    combine_metadata=token_dispatch_output.combine_metadata,\n)"
+  ],
+  "backboneout": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/model.py",
+    2586,
+    2592,
+    "末段把多路状态合回一行特征，再做归一化。",
+    "hidden_states = last_layer.hc_collapse(hidden_states, pre_mix)\nhidden_states = self.norm(hidden_states)\nif use_sequence_parallel and self._mtp_hidden_buffer is None:\n    hidden_states = sp_all_gather(hidden_states)[:full_num_tokens]\nif aux_hidden_states:\n    return hidden_states, aux_hidden_states\nreturn hidden_states"
+  ],
+  "dpranks": [
+    "vllm",
+    "b279cf7c",
+    "vllm/distributed/parallel_state.py",
+    2432,
+    2433,
+    "把数据并行维度排到一起。每一行给出同一个 DP 组有哪些进程。",
+    "group_ranks = all_ranks.transpose(1, 4).reshape(-1, data_parallel_size).unbind(0)\ngroup_ranks = [x.tolist() for x in group_ranks]"
+  ],
+  "makegroup": [
+    "vllm",
+    "b279cf7c",
+    "vllm/distributed/parallel_state.py",
+    2444,
+    2446,
+    "这里截取普通建组分支。后面 Worker 用 get_dp_group() 取回这组通信对象。",
+    "_DP = init_model_parallel_group(\n    group_ranks, get_world_group().local_rank, backend, group_name=\"dp\"\n)"
+  ],
+  "sendwave": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/engine/core.py",
+    2857,
+    2861,
+    "本引擎进入运行状态。这里展示需要协调器唤醒同伴的分支。",
+    "# Engines alone start waves: have the coordinator wake the others.\nself.engines_running = True\nself.output_queue.put_nowait(\n    (-1, EngineCoreOutputs(start_wave=self.current_wave))\n)"
+  ],
+  "fanwave": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/engine/coordinator.py",
+    462,
+    463,
+    "打包波次号和可排除的引擎编号。发起者可能已经在工作。",
+    "wave_encoded = msgspec.msgpack.encode((wave, exclude_engine_index))\nsocket.send_multipart((EngineCoreRequestType.START_DP_WAVE.value, wave_encoded))"
+  ],
+  "enginetick": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/engine/core.py",
+    3052,
+    3066,
+    "调度器有额外信息要交换时，不能只看步数间隔。",
+    "self.step_counter += 1\nscheduler_state = self.scheduler.collect_dp_state()\nif scheduler_state is None and (\n    self.step_counter != 1 and self.step_counter % self.dp_sync_interval != 0\n):\n    return True\n\nhas_unfinished, pause_consensus, scheduler_states = (\n    self.vllm_config.parallel_config.sync_dp_state(\n        self.dp_group,\n        has_unfinished=local_unfinished,\n        pending_pause=self.pending_pause,\n        scheduler_state=scheduler_state,\n    )\n)"
+  ],
+  "enginemsg": [
+    "vllm",
+    "b279cf7c",
+    "vllm/config/parallel.py",
+    1200,
+    1204,
+    "没有额外调度状态时，两个布尔量转成整数，分别表示还有工作、正在申请暂停。",
+    "tensor = torch.tensor(\n    [int(has_unfinished), int(pending_pause)],\n    dtype=torch.int32,\n    device=\"cpu\",\n)"
+  ],
+  "enginesum": [
+    "vllm",
+    "b279cf7c",
+    "vllm/config/parallel.py",
+    1213,
+    1219,
+    "各引擎按相同顺序参加求和。结果写回各自的张量。",
+    "cpu_all_reduce_(tensor, dp_group, timeout=self.cpu_distributed_timeout)\nscheduler_states = (\n    None if scheduler_state is None else tensor[2:].view(dp_size, n).tolist()\n)\npause_count = int(tensor[1].item())\nhas_unfinished_global = tensor[0].item() > 0 or pause_count % dp_size != 0\nreturn has_unfinished_global, pause_count == dp_size, scheduler_states"
+  ],
+  "mc2class": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/moe_comm_method.py",
+    271,
+    275,
+    "普通 MC2 使用这个分发器来发出特征和合并结果。",
+    "def _get_token_dispatcher(self):\n    return TokenDispatcherWithMC2()\n\ndef _get_prepare_finalize(self):\n    return PrepareAndFinalizeWithMC2(self.moe_config)"
+  ],
+  "mc2choice": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ascend_forward_context.py",
+    528,
+    537,
+    "这条调试日志能帮助核实实际选择。注意区分目标模型与草稿模型。",
+    "logger.debug(\n    \"MoE comm method selected: policy=%s, method=%s, num_tokens=%d, mc2_capacity=%s, \"\n    \"is_draft_model=%s, draft_moe_quant_type=%r\",\n    moe_comm_policy,\n    moe_comm_type,\n    num_tokens,\n    mc2_tokens_capacity,\n    is_draft_model,\n    draft_moe_quant_type,\n)"
+  ],
+  "rowdispatch": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/token_dispatcher.py",
+    189,
+    201,
+    "发送的是本层的隐藏向量。这里没有把用户请求转交给远端调度器。",
+    "kwargs_mc2 = {\n    \"x\": hidden_states,\n    \"expert_ids\": topk_ids,\n    \"expert_shard_type\": 0,\n    \"shared_expert_rank_num\": 0,\n    \"moe_expert_num\": self.moe_expert_num,\n    \"global_bs\": self.global_bs,\n    \"expert_token_nums_type\": expert_token_nums_type,\n}\nif self.fault_tolerance_enabled:\n    kwargs_mc2[\"elastic_info\"] = get_ep_all2all_manager().get_elastic_info()\nif self.global_bs == 0:\n    kwargs_mc2[\"x_active_mask\"] = token_dispatch_input.routing.mc2_mask"
+  ],
+  "rowcounttype": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/token_dispatcher.py",
+    57,
+    67,
+    "类型 0 表示累计到当前专家的行数，类型 1 表示各自的行数。",
+    "EXPERT_TOKEN_NUMS_TYPE_CUMSUM = 0\nEXPERT_TOKEN_NUMS_TYPE_COUNT = 1\n_MIN_MXFP4_ROUTING_ELEMENTS = 4 * 1024 * 1024\n\n\ndef _get_expert_token_nums_type(token_dispatch_input: MoETokenDispatchInput) -> int:\n    # grouped_matmul_swiglu_quant_v2 consumes per-expert counts; existing\n    # MC2 grouped-matmul paths consume prefix sums.\n    if token_dispatch_input.quant.use_w4a8_per_channel_gmm_swiglu:\n        return EXPERT_TOKEN_NUMS_TYPE_COUNT\n    return EXPERT_TOKEN_NUMS_TYPE_CUMSUM"
+  ],
+  "rowreceive": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/token_dispatcher.py",
+    259,
+    276,
+    "两端参加分发。即使本地没有活跃行，仍能接收别的卡送来的分支。",
+    "kwargs_mc2 = self.get_dispatch_mc2_kwargs(token_dispatch_input)\noutput = torch_npu.npu_moe_distribute_dispatch_v2(**kwargs_mc2)\n# comm_stream.wait_stream(torch.npu.current_stream())\n(\n    expand_x,\n    dynamic_scale,\n    assist_info_for_combine,\n    expert_token_nums,\n    ep_recv_counts,\n    tp_recv_counts,\n    expand_scales,\n) = output[0:7]\n\ngroup_list_type = kwargs_mc2[\"expert_token_nums_type\"]\nreturn MoETokenDispatchOutput(\n    hidden_states=expand_x,\n    dynamic_scale=dynamic_scale,\n    group_list=expert_token_nums,"
+  ],
+  "rowreceipt": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/token_dispatcher.py",
+    277,
+    289,
+    "每一端都为自己的这次分发保留一份合并信息，后面和专家输出一起传入。",
+    "    group_list_type=group_list_type,\n    combine_metadata=MoEMC2CombineMetadata(\n        topk_ids=token_dispatch_input.topk_ids,\n        topk_weights=token_dispatch_input.topk_weights,\n        expert_map=token_dispatch_input.routing.expert_map,\n        ep_recv_counts=ep_recv_counts,\n        tp_recv_counts=tp_recv_counts,\n        assist_info_for_combine=assist_info_for_combine,\n        expand_scales=expand_scales,\n        quant=token_dispatch_input.quant,\n        mc2_mask=token_dispatch_input.routing.mc2_mask if self.global_bs == 0 else None,\n    ),\n)"
+  ],
+  "keyread": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/token_dispatcher.py",
+    291,
+    302,
+    "进入合并时，hidden_states 是这一端的专家输出，另一个参数是同一次分发的记录。",
+    "def get_combine_mc_kwargs(self, hidden_states: torch.Tensor, combine_metadata: MoEMC2CombineMetadata):\n    expert_map = combine_metadata.expert_map\n    topk_ids = combine_metadata.topk_ids\n    topk_weights = combine_metadata.topk_weights\n    ep_recv_counts = combine_metadata.ep_recv_counts\n    tp_recv_counts = combine_metadata.tp_recv_counts\n    assist_info_for_combine = combine_metadata.assist_info_for_combine\n    expand_scales = combine_metadata.expand_scales\n    quant_type = combine_metadata.quant.quant_type\n    comm_quant_mode = combine_metadata.quant.comm_quant_mode\n\n    assert expert_map is not None"
+  ],
+  "rowweights": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/token_dispatcher.py",
+    318,
+    332,
+    "这里已经换成专家算完的输出。",
+    "kwargs_mc2 = {\n    \"expand_x\": hidden_states,\n    \"expert_ids\": topk_ids,\n    \"expert_scales\": topk_weights.to(torch.float32),\n    \"expert_shard_type\": 0,\n    \"shared_expert_rank_num\": 0,\n    \"moe_expert_num\": self.moe_expert_num,\n    \"global_bs\": self.global_bs,\n}\nif self.fault_tolerance_enabled:\n    # The combine's alltoallv spans the same EP group and must\n    # exclude dead ranks with the identical elastic_info tensor.\n    kwargs_mc2[\"elastic_info\"] = get_ep_all2all_manager().get_elastic_info()\nif self.global_bs == 0:\n    kwargs_mc2[\"x_active_mask\"] = combine_metadata.mc2_mask"
+  ],
+  "rowback": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/token_dispatcher.py",
+    337,
+    346,
+    "分发时接收的计数，回程作为发送计数使用。",
+    "stage3_kwargs = {\n    \"ep_send_counts\": ep_recv_counts,\n    \"group_ep\": self.moe_all_to_all_group_name,\n    \"ep_world_size\": self.ep_world_size,\n    \"ep_rank_id\": self.ep_rank_id,\n    \"expand_scales\": expand_scales,\n    \"comm_quant_mode\": quant_mode,\n    \"comm_alg\": self.mc2_comm_alg,\n    \"assist_info_for_combine\": assist_info_for_combine,\n}"
+  ],
+  "keytp": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/token_dispatcher.py",
+    334,
+    336,
+    "若分发开启量化，这个分支会重新准备 TP 计数占位张量，不能一概假设沿用原值。",
+    "if combine_metadata.quant.dispatch_with_quant:\n    tp_recv_counts = torch.empty(1, dtype=torch.int32, device=hidden_states.device)\n"
+  ],
+  "keyextra": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/token_dispatcher.py",
+    348,
+    359,
+    "仅当接口需要补充参数时，才加入下面这组 TP 信息。",
+    "if self.need_extra_args:\n    stage3_kwargs.update(\n        {\n            \"tp_send_counts\": tp_recv_counts,\n            \"group_tp\": self.moe_all_to_all_group_name,\n            \"tp_world_size\": 1,\n            \"tp_rank_id\": 0,\n        }\n    )\n\nkwargs_mc2.update(stage3_kwargs)\nreturn kwargs_mc2"
+  ],
+  "rowmerge": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/token_dispatcher.py",
+    361,
+    367,
+    "把专家输出与刚才保留的合并信息组装成参数。",
+    "def token_combine(self, hidden_states, combine_metadata, bias=None):\n    assert bias is None, \"Bias is not supported in MoEAlltoAllvTokenDispatcher.\"\n\n    kwargs_mc2 = self.get_combine_mc_kwargs(hidden_states, combine_metadata)\n    combined_output = torch_npu.npu_moe_distribute_combine_v2(**kwargs_mc2)\n\n    return combined_output"
+  ],
+  "routepermute": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/token_dispatcher.py",
+    673,
+    677,
+    "源端按专家重排分支，同时得到以后能还原原输入顺序的索引。",
+    "permutated_local_input_tokens, reversed_local_input_permutation_mapping = torch_npu.npu_moe_token_permute(\n    tokens=hidden_states,\n    indices=topk_ids,\n    num_out_tokens=num_out_tokens,\n)"
+  ],
+  "routeout": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/token_dispatcher.py",
+    596,
+    599,
+    "去程先给出接收段长度，再给出发送段长度。回程注意观察两者交换。",
+    "_, global_input_tokens, permute1_ep_all_to_all_handle = async_all_to_all(\n    permutated_local_input_tokens, output_splits, input_splits, self.ep_group\n)\npermute1_ep_all_to_all_handle.wait()"
+  ],
+  "routecache": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/token_dispatcher.py",
+    626,
+    635,
+    "保存各段长度，回程要让发送与接收的方向互换。",
+    "    combine_metadata=MoEAllToAllCombineMetadata(\n        input_splits=input_splits,\n        output_splits=output_splits,\n        topk_weights=topk_weights,\n        reversed_local_input_permutation_mapping=reversed_local_input_permutation_mapping,\n        reversed_global_input_permutation_mapping=reversed_global_input_permutation_mapping,\n        hidden_shape=hidden_shape,\n        hidden_shape_before_permute=hidden_shape_before_permute,\n    ),\n)"
+  ],
+  "routeundo": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/token_dispatcher.py",
+    797,
+    801,
+    "专家端查找第二次重排的索引。如果确实重排过，先恢复接收时的通信顺序。",
+    "# Unpermutation 2: expert output to AlltoAll input\nrev_global = combine_metadata.reversed_global_input_permutation_mapping\nif hidden_states.shape[0] > 0 and self.num_local_experts > 1 and rev_global is not None:\n    hidden_states = torch_npu.npu_moe_token_unpermute(hidden_states, rev_global)\nreturn hidden_states"
+  ],
+  "routetransfer": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/token_dispatcher.py",
+    637,
+    656,
+    "把按专家排好的输出还原为通信顺序。",
+    "def token_combine(self, hidden_states, combine_metadata, bias=None):\n    assert bias is None, \"Bias is not supported in MoEAlltoAllvTokenDispatcher.\"\n\n    # 1. Preprocess using metadata\n    hidden_states = self._combine_preprocess(hidden_states, combine_metadata)\n\n    # 2. AllToAll\n    _, permutated_local_input_tokens, handle = async_all_to_all(\n        hidden_states,\n        combine_metadata.input_splits,\n        combine_metadata.output_splits,\n        self.ep_group,\n    )\n    handle.wait()\n    hidden_states.untyped_storage().resize_(0)\n\n    # 3. Postprocess using metadata\n    output = self._combine_postprocess(permutated_local_input_tokens, combine_metadata)\n\n    return output"
+  ],
+  "routefold": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/token_dispatcher.py",
+    808,
+    816,
+    "这里使用源端第一次重排时保留的索引，找回原来的行和分支。",
+    "# Unpermutation 1: AlltoAll output to output\noutput = torch_npu.npu_moe_token_unpermute(\n    permuted_tokens=permutated_local_input_tokens,\n    sorted_indices=combine_metadata.reversed_local_input_permutation_mapping.to(torch.int32),\n    probs=combine_metadata.topk_weights.to(permutated_local_input_tokens.dtype),\n    restore_shape=combine_metadata.hidden_shape_before_permute,\n)\noutput = output.view(combine_metadata.hidden_shape)\nreturn output"
+  ],
+  "rowother": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/fused_moe/token_dispatcher.py",
+    470,
+    482,
+    "换成 AllGather 实现后，注意这组不同的返回信息。",
+    "        combine_metadata=MoEAllGatherCombineMetadata(\n            topk_weights=topk_weights,\n            expanded_row_idx=expanded_row_idx,\n            restore_shape=restore_shape,\n        ),\n    )\n\ndef token_combine(self, hidden_states, combine_metadata, bias=None):\n    final_hidden_states = DeviceOperator.npu_moe_token_unpermute(\n        permuted_tokens=hidden_states,\n        sorted_indices=combine_metadata.expanded_row_idx,\n        probs=combine_metadata.topk_weights.to(hidden_states.dtype),\n    )"
+  ],
+  "dpcolumns": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/worker/gpu/dp_utils.py",
+    69,
+    80,
+    "每个进程各建一张 7 行的 CPU 表，初值为零。列数等于 DP 数。",
+    "tensor = torch.zeros(7, dp_size, dtype=torch.int32, device=\"cpu\")\ntensor[0][dp_rank] = num_tokens\ntensor[1][dp_rank] = desired_batch_desc.cg_mode.value\ntensor[2][dp_rank] = uniform_token_count or 0  # (0 means None)\ntensor[3][dp_rank] = max_query_len or -1  # (-1 means None)\ntensor[4][dp_rank] = int(allow_ubatching)\ntensor[5][dp_rank] = num_reqs\ntensor[6][dp_rank] = int(allow_skip_drafts)\nif should_skip_dp_coordination():\n    tensor[:] = tensor[:, dp_rank, None].clone()\nelse:\n    get_dp_group().cpu_all_reduce_(tensor)"
+  ],
+  "advertise": [
+    "vllm-ascend",
+    "34b9007cd",
+    "setup.py",
+    506,
+    513,
+    "安装包把下列名称写入 Python 能查询的元数据。这里还没有创建 NPU 对象。",
+    "entry_points={\n    \"vllm.platform_plugins\": [\"ascend = vllm_ascend:register\"],\n    \"vllm.general_plugins\": [\n        \"ascend_kv_connector = vllm_ascend:register_connector\",\n        \"ascend_model_loader = vllm_ascend:register_model_loader\",\n        \"ascend_service_profiling = vllm_ascend:register_service_profiling\",\n        \"ascend_model = vllm_ascend:register_model\",\n    ],"
+  ],
+  "commandentry": [
+    "vllm",
+    "b279cf7c",
+    "pyproject.toml",
+    42,
+    43,
+    "安装 vLLM 后，下面的名字会变成一个可以在终端运行的命令。",
+    "[project.scripts]\nvllm = \"vllm.entrypoints.cli.main:main\""
+  ],
+  "parserplugins": [
+    "vllm",
+    "b279cf7c",
+    "vllm/engine/arg_utils.py",
+    3442,
+    3451,
+    "这里正在为命令行添加参数。parser 负责识别用户传入的选项。",
+    "@staticmethod\ndef add_cli_args(\n    parser: FlexibleArgumentParser, async_args_only: bool = False\n) -> FlexibleArgumentParser:\n    # Initialize plugin to update the parser, for example, The plugin may\n    # add a new kind of quantization method to --quantization argument or\n    # a new device to --device argument.\n    load_general_plugins()\n    if not async_args_only:\n        parser = EngineArgs.add_cli_args(parser)"
+  ],
+  "envplugins": [
+    "vllm",
+    "b279cf7c",
+    "vllm/envs.py",
+    1268,
+    1272,
+    "读取名单时先判断环境里有没有设置这个变量。",
+    "\"VLLM_PLUGINS\": lambda: (\n    None\n    if \"VLLM_PLUGINS\" not in os.environ\n    else os.environ[\"VLLM_PLUGINS\"].split(\",\")\n),"
+  ],
+  "enginesetup": [
+    "vllm",
+    "b279cf7c",
+    "vllm/entrypoints/launchers/api_server/entry.py",
+    82,
+    82,
+    "服务端用启动参数创建引擎配置，之后的平台检查和 Worker 选择都依赖这份配置。",
+    "vllm_config = engine_args.create_engine_config(usage_context=usage_context)"
+  ],
+  "filterplugins": [
+    "vllm",
+    "b279cf7c",
+    "vllm/plugins/__init__.py",
+    44,
+    51,
+    "未设置时为 None。若设置，则取出允许加载的插件名列表。",
+    "allowed_plugins = envs.VLLM_PLUGINS\nif allowed_plugins is None and group == ENDPOINT_PLUGINS_GROUP:\n    return []\nreturn [\n    plugin\n    for plugin in entry_points(group=group)\n    if allowed_plugins is None or plugin.name in allowed_plugins\n]"
+  ],
+  "loadentry": [
+    "vllm",
+    "b279cf7c",
+    "vllm/plugins/__init__.py",
+    81,
+    89,
+    "这里遍历的已经是按组和允许名单筛选后的入口。日志里能发现的名字可能更多。",
+    "for plugin in plugins_to_load(group):\n    if allowed_plugins is not None:\n        log_level(\"Loading plugin %s\", plugin.name)\n\n    try:\n        func = plugin.load()\n        plugins[plugin.name] = func\n    except Exception:\n        logger.exception(\"Failed to load plugin %s\", plugin.name)"
+  ],
+  "ascpath": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/__init__.py",
+    72,
+    75,
+    "入口被调用后，要告诉 vLLM 应该使用哪个平台类。",
+    "def register():\n    \"\"\"Register the NPU platform.\"\"\"\n\n    return \"vllm_ascend.platform.NPUPlatform\""
+  ],
+  "probepf": [
+    "vllm",
+    "b279cf7c",
+    "vllm/platforms/__init__.py",
+    254,
+    263,
+    "拿到平台组的外部入口函数。内置平台的探测函数另有一张表。",
+    "platform_plugins = load_plugins_by_group(PLATFORM_PLUGINS_GROUP)\n\nactivated_plugins = []\n\nfor name, func in chain(builtin_platform_plugins.items(), platform_plugins.items()):\n    try:\n        assert callable(func)\n        platform_cls_qualname = func()\n        if platform_cls_qualname is not None:\n            activated_plugins.append(name)"
+  ],
+  "choosepf": [
+    "vllm",
+    "b279cf7c",
+    "vllm/platforms/__init__.py",
+    273,
+    282,
+    "取交集，只数激活的外部平台。通用组的四个函数不在这里计数。",
+    "activated_oot_plugins = list(set(activated_plugins) & set(platform_plugins.keys()))\n\nif len(activated_oot_plugins) >= 2:\n    raise RuntimeError(\n        \"Only one platform plugin can be activated, but got: \"\n        f\"{activated_oot_plugins}\"\n    )\nelif len(activated_oot_plugins) == 1:\n    platform_cls_qualname = platform_plugins[activated_oot_plugins[0]]()\n    logger.info(\"Platform plugin %s is activated\", activated_oot_plugins[0])"
+  ],
+  "lazyplatform": [
+    "vllm",
+    "b279cf7c",
+    "vllm/platforms/__init__.py",
+    319,
+    325,
+    "第一次读取 current_platform 时，本进程还没有缓存的平台对象。",
+    "global _current_platform\nif _current_platform is None:\n    platform_cls_qualname = resolve_current_platform_cls_qualname()\n    _current_platform = resolve_obj_by_qualname(platform_cls_qualname)()\n    global _init_trace\n    _init_trace = \"\".join(traceback.format_stack())\nreturn _current_platform"
+  ],
+  "pftype": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/platform.py",
+    107,
+    110,
+    "继承上游 Platform，框架便能通过同一组方法提问。",
+    "class NPUPlatform(Platform):\n    _enum = PlatformEnum.OOT\n    device_name: str = \"npu\"\n    device_type: str = \"npu\""
+  ],
+  "generalentry": [
+    "vllm",
+    "b279cf7c",
+    "vllm/plugins/__init__.py",
+    99,
+    107,
+    "本进程已经执行过加载流程就返回。别把这个变量看成所有进程共用的开关。",
+    "global plugins_loaded\nif plugins_loaded:\n    return\nplugins_loaded = True\n\nplugins = load_plugins_by_group(group=DEFAULT_PLUGINS_GROUP)\n# general plugins, we only need to execute the loaded functions\nfor func in plugins.values():\n    func()"
+  ],
+  "modelplug": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/__init__.py",
+    114,
+    117,
+    "从 models 子包导入登记函数。这里的局部名字指向另一个模块。",
+    "def register_model():\n    from .models import register_model\n\n    register_model()"
+  ],
+  "modelput": [
+    "vllm",
+    "b279cf7c",
+    "vllm/model_executor/models/registry.py",
+    1396,
+    1396,
+    "架构名是字典的键。同一个键再次赋值时，后登记的条目会覆盖之前的条目。",
+    "self.models[model_arch] = model"
+  ],
+  "modelget": [
+    "vllm",
+    "b279cf7c",
+    "vllm/model_executor/model_loader/utils.py",
+    387,
+    392,
+    "从模型配置里拿到候选架构名列表。它与权重分片文件名无关。",
+    "architectures = getattr(model_config.hf_config, \"architectures\", None) or []\n\nmodel_cls, arch = model_config.registry.resolve_model_cls(\n    architectures,\n    model_config=model_config,\n)"
+  ],
+  "earlyhook": [
+    "vllm",
+    "b279cf7c",
+    "vllm/engine/arg_utils.py",
+    2420,
+    2424,
+    "调用当前平台提供的准备方法，允许它在配置创建前做适配。",
+    "current_platform.pre_register_and_update()\n\ndevice_config = DeviceConfig(device=cast(Device, current_platform.device_type))\n\ncurrent_platform.validate_environ(self.fail_on_environ_validation)"
+  ],
+  "patchwhen": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/platform.py",
+    403,
+    407,
+    "这是 NPUPlatform 对上游准备方法的实现。",
+    "def pre_register_and_update(cls, parser: FlexibleArgumentParser | None = None) -> None:\n    # Adapt the global patch here.\n    from vllm_ascend.utils import adapt_patch\n\n    adapt_patch(is_global_patch=True)"
+  ],
+  "patchwhat": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/utils.py",
+    981,
+    985,
+    "为 True 时，导入负责平台级适配的补丁模块。",
+    "def adapt_patch(is_global_patch: bool = False):\n    if is_global_patch:\n        from vllm_ascend.patch import platform  # noqa: F401\n    else:\n        from vllm_ascend.patch import worker  # noqa: F401"
+  ],
+  "updatecfg": [
+    "vllm",
+    "b279cf7c",
+    "vllm/config/vllm.py",
+    2407,
+    2407,
+    "self 是正在组装的 VllmConfig。平台会检查它，并可直接更新其中的字段。",
+    "current_platform.check_and_update_config(self)"
+  ],
+  "updateworker": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/platform.py",
+    653,
+    653,
+    "在 NPUPlatform.check_and_update_config 内继续跟踪这个函数，观察 worker_cls 的变化。",
+    "_setup_worker_and_scheduler(vllm_config, ascend_config)"
+  ],
+  "chooseworker": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/platform.py",
+    1166,
+    1175,
+    "取出并行配置。这里保存稍后要创建的 Worker 的类路径。",
+    "parallel_config = vllm_config.parallel_config\nif parallel_config and parallel_config.worker_cls == \"auto\":\n    hardware_profile = get_current_hardware_profile()\n    if ascend_config.xlite_graph_config.enabled and hardware_profile.supports(\n        HardwareCapability.STANDARD_WORKER_PATCHES\n    ):\n        logger.info(\"openEuler Xlite enabled. See: https://atomgit.com/openeuler/GVirt/tree/master/xlite\")\n        parallel_config.worker_cls = \"vllm_ascend.xlite.xlite_worker.XliteWorker\"\n    else:\n        parallel_config.worker_cls = hardware_profile.default_worker_cls"
+  ],
+  "hwdefault": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/device/hardware_profile.py",
+    467,
+    467,
+    "A3 配置在同文件第 510 行使用这个常量。此时仍然只是字符串。",
+    "_DEFAULT_WORKER_CLS = \"vllm_ascend.worker.worker.NPUWorker\""
+  ],
+  "newworker": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/worker/worker_base.py",
+    358,
+    362,
+    "读取刚才写好的类路径。配置里的字符串现在才要变成可调用的类。",
+    "parallel_config = vllm_config.parallel_config\nif isinstance(parallel_config.worker_cls, str):\n    worker_class: type[WorkerBase] = resolve_obj_by_qualname(\n        parallel_config.worker_cls\n    )"
+  ],
+  "makeworker": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/worker/worker_base.py",
+    411,
+    413,
+    "在构造期间让 Worker 能读到这份 vLLM 配置。",
+    "with set_current_vllm_config(self.vllm_config):\n    # To make vLLM config available during worker initialization\n    self.worker = worker_class(**kwargs)"
+  ],
+  "initorder": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/executor/uniproc_executor.py",
+    59,
+    65,
+    "先构造 Worker。插件在这个阶段登记自定义算子。",
+    "self.driver_worker.init_worker(all_kwargs=[kwargs])\nself.driver_worker.init_device()\n\nif envs.VLLM_ELASTIC_EP_SCALE_UP_LAUNCH:\n    self.driver_worker.elastic_ep_execute(\"load_model\")\nelse:\n    self.driver_worker.load_model()"
+  ],
+  "devicebind": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/worker/worker.py",
+    635,
+    638,
+    "本地进程序号通过可见设备映射得到设备下标，两者未必相同。",
+    "visible_device_index = current_platform.logical_device_id_to_visible_device_id(self.local_rank)\ndevice = torch.device(f\"{current_platform.device_type}:{visible_device_index}\")\n\ntorch.npu.set_device(device)"
+  ],
+  "makerunner": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/worker/worker.py",
+    748,
+    750,
+    "本例是文本生成，前面的纯多模态编码器分支没有提前返回。",
+    "from vllm_ascend.worker.v2.model_runner import NPUModelRunner\n\nmodel_runner = NPUModelRunner(self.vllm_config, self.device)"
+  ],
+  "exectask": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/executor/uniproc_executor.py",
+    108,
+    113,
+    "单进程执行器也用这套方法调用接口，此处无需跨机器发网络请求。",
+    "output = self.collective_rpc(\n    \"execute_model\",\n    args=(scheduler_output,),\n    non_block=non_block,\n    single_value=True,\n)"
+  ],
+  "forwardtask": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/worker/worker_base.py",
+    450,
+    455,
+    "先处理多模态输入缓存。纯文本例子可以先略过这一步。",
+    "def execute_model(\n    self, scheduler_output: SchedulerOutput\n) -> ModelRunnerOutput | AsyncModelRunnerOutput | None:\n    self._apply_mm_cache(scheduler_output)\n\n    return self.worker.execute_model(scheduler_output)"
+  ],
+  "parentstep": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/worker/v2/model_runner.py",
+    871,
+    880,
+    "NPUModelRunner 在这里复用父类 GPUModelRunner 的执行流程。设备已经在 Worker 中选好。",
+    "output = super().execute_model(\n    scheduler_output,\n    intermediate_tensors=intermediate_tensors,\n    dummy_run=dummy_run,\n    skip_attn_for_dummy_run=skip_attn_for_dummy_run,\n    is_profile=is_profile,\n    context_len=context_len,\n    valid_dummy_state_slots=valid_dummy_state_slots,\n    **profile_kwargs,\n)"
+  ],
+  "modelcall": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/worker/gpu/model_runner.py",
+    2353,
+    2355,
+    "本例走普通即时执行。前面的整图、分段图和微批分支有各自的调用入口。",
+    "else:\n    # Eager (NONE): call the raw model directly.\n    model_output = self.model(**model_inputs)"
+  ],
+  "takeout": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/engine/core.py",
+    716,
+    718,
+    "拿到本轮结果。即使调度器已经安排了计算，也要等它真正完成。",
+    "model_output = self._wait_for_output(future)\nif model_output is None:\n    model_output = self.model_executor.sample_tokens(grammar_output)"
+  ],
+  "updatestep": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/engine/core.py",
+    724,
+    726,
+    "把本轮的计划与实际结果一起交回调度器。它才能更新请求进度，安排下一轮。",
+    "engine_core_outputs = self.scheduler.update_from_output(\n    scheduler_output, model_output\n)"
+  ],
+  "opinit": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/worker/worker.py",
+    265,
+    275,
+    "这里没有传 True，导入的是 Worker 侧补丁。",
+    "from vllm_ascend.utils import adapt_patch\n\nadapt_patch()\n\n# Register ops when worker init.\nfrom vllm_ascend import ops\n\nops.register_dummy_fusion_op()\nif get_current_hardware_profile().supports(HardwareCapability.ATB_EXTENSIONS):\n    _register_atb_extensions()\nregister_ascend_customop(vllm_config)"
+  ],
+  "opnames": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/utils.py",
+    1176,
+    1179,
+    "先建立名字到实现类的映射。这段只截取表头三项。",
+    "REGISTERED_ASCEND_OPS = {\n    \"QuickGELU\": AscendQuickGELU,\n    \"SiluAndMul\": AscendSiluAndMul,\n    \"SiluAndMulWithClamp\": AscendSiluAndMulWithClamp,"
+  ],
+  "opput": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/utils.py",
+    1263,
+    1264,
+    "逐项读取本平台选定的名字和实现类。",
+    "for name, op_cls in REGISTERED_ASCEND_OPS.items():\n    registered_cls = CustomOp.register_oot(_decorated_op_cls=op_cls, name=name)"
+  ],
+  "opget": [
+    "vllm",
+    "b279cf7c",
+    "vllm/model_executor/custom_op.py",
+    120,
+    123,
+    "op_name 来自要构造的类名。找不到外部实现时保留原类。",
+    "if op_name not in op_registry_oot:\n    op_cls_to_instantiate = cls\nelse:\n    op_cls_to_instantiate = op_registry_oot[op_name]"
+  ],
+  "opcache": [
+    "vllm",
+    "b279cf7c",
+    "vllm/model_executor/custom_op.py",
+    134,
+    137,
+    "构造时选好本对象要走的前向方法，把这个方法保存下来。",
+    "    self._forward_method = self.dispatch_forward(compile_native=compile_native)\n\ndef forward(self, *args, **kwargs):\n    return self._forward_method(*args, **kwargs)"
+  ],
+  "opnative": [
+    "vllm",
+    "b279cf7c",
+    "vllm/model_executor/custom_op.py",
+    192,
+    195,
+    "本次没有启用自定义算子时，流程会提前返回。",
+    "if not enabled:\n    # Compile forward_native to avoid eager torch ops if inside\n    # opaque torch custom op (e.g. fused_moe, unified_attention, etc.)\n    return self.maybe_compile(self.forward_native, enable=compile_native)"
+  ],
+  "opdispatch": [
+    "vllm",
+    "b279cf7c",
+    "vllm/model_executor/custom_op.py",
+    205,
+    206,
+    "能走到这里，说明没有在前面提前返回。昇腾平台标为 OOT。",
+    "elif current_platform.is_out_of_tree():\n    return self.forward_oot"
+  ],
+  "mlpbranch": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/model.py",
+    241,
+    250,
+    "有上限时选择带限幅的实现。即使值为 0，也与 None 不同。",
+    "    if swiglu_limit is not None:\n        self.act_fn = SiluAndMulWithClamp(swiglu_limit)\n    else:\n        self.act_fn = SiluAndMul()\n\ndef forward(self, x):\n    gate_up, _ = self.gate_up_proj(x)\n    x = self.act_fn(gate_up)\n    x, _ = self.down_proj(x)\n    return x"
+  ],
+  "npuswi": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/activation.py",
+    37,
+    40,
+    "这是普通版对应的昇腾子类，继承 vLLM 的 SiluAndMul。",
+    "class AscendSiluAndMul(SiluAndMul):\n    def forward_oot(self, x: torch.Tensor) -> torch.Tensor:\n        out = torch_npu.npu_swiglu(x)\n        return out"
+  ],
+  "npulimit": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/ops/activation.py",
+    43,
+    50,
+    "设置上限时，模型构造的是另一个类。",
+    "class AscendSiluAndMulWithClamp(SiluAndMulWithClamp):\n    def forward_oot(self, x: torch.Tensor) -> torch.Tensor:\n        # Dispatched through the device adaptor: A5 and 310P keep an eager fallback here.\n        out = DeviceOperator.clipped_swiglu(\n            x,\n            swiglu_limit=self.swiglu_limit,\n            swiglu_alpha=self.alpha,\n            swiglu_beta=self.beta,"
+  ],
+  "attquery": [
+    "vllm",
+    "b279cf7c",
+    "vllm/v1/attention/selector.py",
+    229,
+    239,
+    "通用选择器向平台提问，传下后端选项、注意力配置和头数。",
+    "attention_cls = current_platform.get_attn_backend_cls(\n    backend,\n    attn_selector_config=attn_selector_config,\n    num_heads=num_heads,\n)\nif not attention_cls:\n    raise ValueError(\n        f\"Invalid attention backend for {current_platform.device_name}\"\n    )\nbackend = resolve_obj_by_qualname(attention_cls)\nreturn backend"
+  ],
+  "attmap": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/attention/backend_selector.py",
+    330,
+    335,
+    "三个开关按 MLA、稀疏、压缩的顺序组成键。前面的专用分支可能先返回。",
+    "backend_map = {\n    (True, False, False): \"vllm_ascend.attention.mla_v1.AscendMLABackend\",\n    (False, False, False): \"vllm_ascend.attention.attention_v1.AscendAttentionBackend\",\n    (True, True, False): \"vllm_ascend.attention.sfa_v1.AscendSFABackend\",\n    (True, False, True): \"vllm_ascend.attention.dsa_v1.AscendDSABackend\",\n}"
+  ],
+  "attv41": [
+    "vllm-ascend",
+    "34b9007cd",
+    "vllm_ascend/models/deepseek_v41/model.py",
+    1020,
+    1032,
+    "V4.1 的这个注意力模块直接读自己的后端配置。",
+    "use_flashmla = vllm_config.attention_config.backend is AttentionBackendEnum.FLASHMLA_MEGA_ATTN_DSV41\nif use_flashmla:\n    from vllm_ascend.attention.dsa_v41_flashmla import AscendDSAV41FlashMLAImpl, validate_flashmla_config\n    from vllm_ascend.attention.dsa_v41_flashmla_metadata import FlashMLALongCacheLayer\n\n    long_cache_cls = FlashMLALongCacheLayer\n    prefill_workspace = validate_flashmla_config(vllm_config, config)\n    impl_class = AscendDSAV41FlashMLAImpl\nelse:\n    from vllm_ascend.attention.context_parallel.dsa_v41_cp import get_v41_cp_classes\n\n    impl_class = get_v41_cp_classes()[1]\n    long_cache_cls = DeepseekV41CacheLayer"
+  ]
+}

@@ -1,0 +1,6 @@
+/* 下载入口仅出现在总览，窄屏也可直接操作，不挤占江图的高度。 */
+.atlas-home #edition{display:inline-flex;align-items:center;white-space:nowrap;padding:6px 12px;border:1px solid #a2392480;border-radius:4px;color:var(--red);font-weight:600}
+.atlas-home #edition:hover,.atlas-home #edition:focus-visible{background:var(--red);color:var(--cream)}
+@media(max-width:900px){.atlas-home .mastlinks a[href="#future"]{display:none}}
+@media(max-width:510px){.atlas-home #edition{padding:5px 8px}}
+@media(max-width:365px){.atlas-home .mastlinks a[href="#shelf"]{display:none}}

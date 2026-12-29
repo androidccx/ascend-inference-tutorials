@@ -1,0 +1,34 @@
+# 本地工具、临时文件和浏览器缓存
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+.idea/
+.vscode/
+*.tmp
+*.log
+
+# GitHub Actions 从源码生成在线页和离线包。构建依赖的 kv_probe.py 仍保留在仓库中。
+/outputs/**/*.html
+/outputs/ascend-inference-series.zip
+
+# 仅提交当前教程的生成器、课程文件和验证脚本，跳过参考网页和上游仓库。
+/work/*
+!/work/series/
+/work/series/quiz.js
+!/work/build.py
+!/work/build_series.py
+!/work/package_series.py
+!/work/extend41.py
+!/work/navigation_check.py
+!/work/verify_*.py
+!/work/page.html
+!/work/book.js
+!/work/game.js
+!/work/lab.js
+!/work/land.js
+!/work/plan.js
+!/work/textcfg.txt
+!/work/v41.css
+!/work/more.css

@@ -1,0 +1,86 @@
+<!--LESSON owner 谁写前向-->
+<h2>打开模型目录，能直接找到正在跑的 forward 吗？</h2>
+<p class="lead">你在配置里看到 <code>DeepseekV41ForCausalLM</code>，又在好几个文件里搜到了 <code>forward</code>。先别急着选一个。我们要找的是<b>这次启动创建了哪个对象，调用它时又会进哪个文件。</b></p>
+<div class="ribbon"><div><b>模型发布方</b>定义模型怎样算。<small>发布配置、权重，有时还提供参考代码。</small></div><div><b>推理框架</b>按架构名找到实现。<small>实现要适配批处理、缓存、并行等运行要求。</small></div><div><b>本例的昇腾插件</b>登记可在 NPU 上运行的类。<small>沿着注册路径确认哪段代码真正生效。</small></div></div>
+<p>因此，仅凭类名无法判断这段代码的作者。这里使用公开源码中<b>昇腾注册生效、纯文本、即时执行、单个流水段</b>的路径。运行的实现放在 vLLM-Ascend 仓库里。要查谁贡献了某一行，还要查提交历史。换成其他后端或启用模型仓库的自定义实现后，要重新核对。</p>
+<!--FILM:forward-->
+<h3>第一步，沿着同一个名字查两次</h3>
+<p>先看 vLLM 的内置登记，再看插件把同一个架构名指向了哪里。右侧的模块路径比名字更能说明要打开哪个文件。</p>
+<!--LOCAL:regv--><!--LOCAL:rega-->
+<p>在下方展开三小段代码，按 <code>language_model_cls</code> → <code>self.language_model(...)</code> → <code>model_cls</code> 的顺序找。最后得到文本主干 <code>DeepseekV41Model</code>。</p>
+<details><summary>追踪包装类、语言模型和主干</summary><!--LOCAL:lang--><!--LOCAL:delegate--><!--LOCAL:cls--></details>
+<p>还有一个容易看漏的地方。Runner 和语言模型都可能写 <code>self.model(...)</code>。前者调用整个模型对象，后者调用它内部的文本主干。想知道具体到了哪一层，先看这个 <code>self</code> 属于哪个类。</p>
+<details><summary>打开语言模型的 forward，看 return self.model(...) 在等谁</summary>
+<p>先在构造函数找到保存主干的位置，再到同一个类的 forward 看常规返回分支。Python 要先求出括号里调用的结果，才能返回给上一级。</p>
+<!--LOCAL:buildbody--><!--LOCAL:callbody--></details>
+<p>实际排查时，在 Runner 已创建模型之后查看对象的类型、所在模块和包版本。如果外层有包装，继续查看它持有的子模块。若你想知道插件何时登记，回到<a href="@page(bridge)#registry">框架接入 · 找模型类</a>。</p>
+<!--LESSON nest 谁在等谁-->
+<h2>注意力算完了，为什么后面还有路由？</h2>
+<p class="lead"><b>刚结束的是注意力的 forward。调用它的第 27 层仍在执行，调用这一层的主干也在等。</b>一个大模块可以调用许多小模块。每个小模块都有自己的 forward，意思是“给我输入，我把这一段算完后把结果交回去”。</p>
+<p>在普通 PyTorch 模块里，<code>self.model(...)</code> 会通过模块的调用机制进入它的 <code>forward</code>。同理，<code>layer(...)</code>、<code>self.self_attn(...)</code>、<code>self.mlp(...)</code> 可以进入三个不同对象。读到 <code>return</code> 时，先看执行会回到哪一行。</p>
+<!--FILM:nestcall-->
+<h3>把缩进当成正在等待的调用</h3>
+<p>这是教学伪代码，省略多路残差、共享专家及融合细节。先读缩进。最里面的专家路由在解码层函数里，调用它的主干循环还没有走完。</p>
+<pre># 为了看清调用关系，把前馈和路由展开到解码层内部。
+def layer_forward(layer, state):
+    context = layer.attention(state)  # 这里只返回到本层
+    x = layer.prepare_ffn(state, context)  # 结合保留的信息，准备前馈输入
+    weights, ids = layer.route(x)  # 本例 L26 选择专家，尚未选下一个词
+    result = layer.run_experts(x, weights, ids)  # 含按需分发、计算、合并
+    return layer.update_state(state, result)  # 这一层才算完成
+
+def model_forward(token_ids):
+    state = embed(token_ids)  # 把编号换成向量
+    for layer in layers:
+        state = layer_forward(layer, state)  # 等这一层返回，才会继续循环
+    return finish(state)  # 返回最终特征，后面再给词表打分</pre>
+<h3>第二步，圈出调用者和接收结果的变量</h3>
+<p>一次普通解码里，假设 DP0 只处理一个新位置。Runner 把词元编号和位置等送进模型。主干用编号查嵌入表，得到一行 5,120 个数。内部多路残差保存几份状态，注意力和前馈各自取出需要的一行来加工。这里沿一行追踪，省略其他批次和设备切分。</p>
+<!--LOCAL:modelcall-->
+<p>下面两段来自同一个主干循环，中间省略了本层参数准备。层从 0 开始编号，所以第 27 层写作 L26。执行 <code>layer(...)</code> 要等这一层的注意力和前馈都完成，才会给左侧两个变量赋值。</p>
+<!--LOCAL:layerloop--><!--LOCAL:runlayer-->
+<div class="box" id="traceLab"><h3>单步看调用栈 <small>谁还在等，谁刚把结果交回去？</small></h3>
+<p>下面按调用关系简化，合并了几层包装。试着先点“注意力返回”，再点“进入路由”，最后点“主干返回”。</p>
+<div class="choices" id="tracePick"><button value="0">进主干</button><button value="1">进 L26</button><button value="2">算注意力</button><button value="3">注意力返回</button><button value="4">进入路由</button><button value="5">专家合并</button><button value="6">进 L27</button><button value="7">主干返回</button><button value="8">词表打分</button></div>
+<div id="traceOut" aria-live="polite"></div>
+<div class="choices"><button id="traceBack">← 上一步</button><button id="traceNext">下一步 →</button></div></div>
+<h3>第三步，在同一个层函数里找前后两次调用</h3>
+<p><code>self_attn</code> 用查询向量访问可见的历史 KV，产生融合了上下文的 <code>x</code>。随后 <code>_forward_ffn</code> 接收它。两种打包分支都会走到这一句。</p>
+<!--LOCAL:attcall-->
+<p>FFN 是前馈网络，负责继续加工每一行。看普通分支如何把注意力的结果混回保留的状态，准备并归一化下一份输入，再交给 <code>self.mlp</code>。<b>路由要使用这里准备好的数据</b>，这就是本层先执行注意力、随后才进入前馈的原因。</p>
+<!--LOCAL:ffcall-->
+<p>要判断前馈里有没有专家，回到解码层的构造函数看 <code>self.mlp</code> 指向谁。本层创建的是 <code>DeepseekV41MoE</code>。换成普通稠密前馈的模型，这一步可能根本没有路由。</p>
+<!--LOCAL:whichmlp-->
+<!--LESSON route 路由与跨卡-->
+<h2>给专家的到底是一个词，还是一行数？</h2>
+<p class="lead">假设“银行”的“行”是最后一个输入词元。经过前面的层和本层注意力，这一行特征已经带有“银”提供的上下文。<b>路由器选专家，专家加工这行特征。</b>完整请求、词表和整段历史 KV 都不用随这条专家任务一起搬走。</p>
+<p>沿用 <a href="@page(moe)">MoE 系列</a>的教学数据。L26 从 384 个路由专家里挑 6 个，假设本次选中 3、17、50、96、100、383。用两张卡，连续均分专家，每张 192 个。卡 0 持有 0～191，卡 1 持有 192～383。暂不考虑副本和动态迁移。</p>
+<!--FILM:inlayer-->
+<div class="formula">E383 在卡 ⌊383 ÷ 192⌋ = 1<small>逻辑专家编号来自路由。物理卡号要查当前专家分布。调整 EP 或开启重排后，同一编号的位置可能变化。</small></div>
+<h3>先查路由在哪里打分</h3>
+<p>看下面第一行的条件表达式。外部路由直接调用 <code>gate</code> 打分。内部路由把特征交进去再处理。调试时，名为 <code>router_logits</code> 的变量可能还装着 5,120 维的输入，先核对分支和形状。</p>
+<!--LOCAL:gaterow-->
+<p>进入昇腾 <code>AscendRoutedExperts</code> 的显式选择路径，找到成对返回的 <code>topk_weights</code> 和 <code>topk_ids</code>。下面这一次调用才真正拿到了“找谁、各占多重”的结果。其他融合实现可能把选择放在算子内部。</p>
+<!--LOCAL:choserows-->
+<div class="formula">一行 5,120 个特征 → 384 个专家分数 → 6 对编号和权重<small>这是普通打分路径的逻辑形状。举例，第六对是编号 383 和权重 0.06。融合实现可以省去中间张量的单独存储。</small></div>
+<details><summary>为什么别的层还要传 input_ids？在哪里核对选几个专家？</summary>
+<p>部分靠前的主干层可以用词元编号查哈希路由表。核对层号、是否为草稿层和配置，再看专家工厂传入的总数与每个词元选择数。L26 讲的是普通打分路径。</p>
+<!--LOCAL:hashroute--><!--LOCAL:expertcfg--></details>
+<h3>再查这行数怎样回来</h3>
+<p>下面取昇腾融合 MoE 的一条通信实现。先按专家去向分发，再用本地专家权重计算，最后按原输入的位置合并。分发阶段还会留下对应关系，合并时靠它找回请求的那一行。具体由哪种通信算子执行，要结合当前后端检查。</p>
+<!--LOCAL:dispatchrow--><!--LOCAL:combinerow-->
+<p>只看一个输出分量，假设 E383 返回 1，权重 0.06，它贡献 0.06。其余五项合计 2.06，路由分支合计 2.12。再按示例缩放，加上共享分支，得到 <b>0.50 + 1.5 × 2.12 = 3.68</b>。这个数用于演示加权，真实计算会得到整行特征。</p>
+<aside>当一次前向需要多张卡一起算专家时，先看<a href="@page(dp)#wave">两组 DP 怎样协调</a>。再看<a href="@page(dp)#receipt">E383 收到哪些行</a>，追踪<a href="@page(dp)#keys">两个 token 的分发记录</a>。想换成八张卡，去<a href="@page(ep)#epSizes">重新给六个专家找地址</a>。</aside>
+<!--LESSON output 前向的出口-->
+<h2>选完 6 个专家，离生成一个词还有多远？</h2>
+<p class="lead">L26 的专家结果会参与更新这一层的状态。主干收到层的返回值后，还要走完 L27～L39，共 13 层。各层有自己的参数，同一行进入下一层 MoE 时还会重新选择专家。</p>
+<!--FILM:returnrow-->
+<p>本例没有拆分流水段。末层之后合并多路状态，再做归一化。普通路径返回隐藏状态，某些配置还会带回辅助结果。用流水线并行时，中间段还可能把中间张量交给下一段。</p>
+<!--LOCAL:backboneout-->
+<p>随后用 <code>compute_logits</code> 给词表里的候选打分，再由采样过程选择词元。下表可以帮你区分调试时最容易看混的三个整数。</p>
+<!--LOCAL:lmhead-->
+<div class="table"><table><thead><tr><th>看到的数字</th><th>它在回答什么</th><th>去哪核对</th></tr></thead><tbody>
+<tr><td>块号 19</td><td>历史数据写在哪里？</td><td><a href="@page(kv)#address">当前请求的块表</a></td></tr>
+<tr><td>专家号 383</td><td>本层请哪个网络参与计算？</td><td>路由输出和专家映射</td></tr>
+<tr><td>词元号 42（示意）</td><td>下一步生成了哪段文本？</td><td><a href="@page(sample)">采样结果和分词器</a></td></tr></tbody></table></div>
+<aside>如果性能时间线上看起来像“forward 结束后才开始路由”，先查这个标记包住了哪一级函数。主机提交算子与设备实际执行也可能错开。对齐同一批次、同一层和设备流，再核对是否有图重放、异步提交或下一轮前向。可接着读<a href="@page(graph)">图捕获系列</a>。</aside>

@@ -1,0 +1,18 @@
+<!--LESSON scores 看懂分数-->
+<h2>“天空是……”后面为什么不总是“蓝”？</h2>
+<p class="lead">模型会给词表中的每个候选 token 打一个分数，叫 logit。分数可以是负数，也不必加起来等于 1。我们把词表缩成“蓝、灰、黑”三个候选，分数分别为 2、1、0。</p>
+<p>想把它们变成概率，可以先把分数变成正数，再除以总和。这个操作叫 Softmax。用自然常数 e 的分数次方，得到约 7.39、2.72、1。合计约 11.11，“蓝”占 7.39 ÷ 11.11，约 66.5%。若每次都选最高分，就叫贪心解码。</p>
+<!--FILM:sample-->
+<p>动画里的抽签区间用来解释概率。一个确定的抽签值 0.72 落在第二段，所以得到“灰”。你可以调整参数，看看同一个数什么时候落到第一段。</p>
+<!--LESSON temp 温度与筛选-->
+<h2>把温度从 1 降到 0.5，改变了哪一步？</h2>
+<p>温度 T 为正时，先把分数除以 T，再计算概率。T = 0.5 时分数变成 4、2、0，最高分拉开了距离。Top-k 指只保留分数最高的 k 个候选。温度为 0 时，这里的实现走贪心选择，避开除零。</p>
+<div class="box" id="prob"><h3>固定抽签值 0.72</h3><div class="choices" id="temps"><button value="0">贪心</button><button value="0.5">T = 0.5</button><button value="1">T = 1</button><button value="2">T = 2</button></div><div class="choices" id="topCount"><button value="3">保留全部</button><button value="2">Top-2</button><button value="1">Top-1</button></div><div id="dist" class="readout" aria-live="polite"></div></div>
+<p>这里没有重复惩罚、词表约束和其他过滤。实际代码从每条请求的采样状态取参数。一批请求可能使用不同温度。</p>
+<!--LOCAL:sampling-->
+<!--LESSON draw 找到分歧-->
+<h2>源码怎么在没有画概率条的情况下抽样？</h2>
+<p>昇腾的这条实现用 Gumbel 方法。可以把它想成先给每个仍在候选集合中的分数加一次特定分布的随机扰动，再选最高分。它和按概率抽签描述的是同一种目标分布，单次使用的随机数不必相同。</p>
+<!--LOCAL:scale--><!--LOCAL:noise-->
+<p>第一段判断是否还需要缩放。第二段里的 <code>tl.argmax</code> 先找一小段词表的获胜者，<code>block_idx</code> 用于还原词表编号。完整词表还要比较各段的获胜者。这里的 block 是计算分片，和 KV 页无关。</p>
+<aside>新模型第一次对齐时，先让两边输入完全一致，逐步比较过滤前的最高几个分数和候选编号。若分数一致但贪心结果不同，再查过滤、词表映射和相同分数的处理。最后开启随机抽样，比较多次运行的分布。</aside>

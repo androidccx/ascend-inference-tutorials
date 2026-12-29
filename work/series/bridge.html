@@ -1,0 +1,187 @@
+<!--LESSON discovery 找入口-->
+<h2>命令里只有 vLLM，昇腾代码从哪儿进来？</h2>
+<p class="lead">假设同事已经装好了环境。你用 <code>vllm serve</code> 启动服务，给 DeepSeek-V4.1-Flash 发了一句“天空是什么颜色？”。代码里到处写着 vLLM，可最后执行计算的是昇腾卡。两个仓库在哪里碰面？</p>
+<p><b>第一次碰面发生在启动时。</b>安装 vLLM-Ascend 时，Python 记下几条可以被其他程序查找的入口。vLLM 读取这些入口，选出平台，再通过平台提供的方法配置执行环境。等请求进来，vLLM 已经知道要把本轮工作交给哪个对象。</p>
+<div class="ribbon"><div><b>01–03　找到实现</b>安装包登记什么？<small>分别查平台和模型。</small></div><div><b>04–05　运行一轮</b>谁创建 Worker？<small>跟着调度结果走到模型，再返回。</small></div><div><b>06–07　验证调用</b>哪段代码上了卡？<small>看实际分支，定位接入问题。</small></div></div>
+<p>先记两个词。<b>插件</b>是一份能由主程序发现并调用的扩展。<b>入口点</b>是一条登记信息，说明“按什么名字能找到哪个函数”。在本例中，主程序是 vLLM，插件是 vLLM-Ascend。</p>
+<!--FILM:bridge-->
+<h3>第一份证据藏在安装包里</h3>
+<p>打开昇腾仓库的 <code>setup.py</code>，搜索 <code>entry_points</code>。这是打包时写入的信息。服务启动后，vLLM 从安装环境查询这些信息，无需重新执行这个文件。</p>
+<!--LOCAL:advertise-->
+<div class="table"><table><thead><tr><th>看到的名字</th><th>读成一句话</th><th>要找的结果</th></tr></thead><tbody>
+<tr><td>vllm.platform_plugins</td><td>请各个外部平台告诉我，谁能参与选择？</td><td>本例选择 NPUPlatform</td></tr>
+<tr><td>vllm.general_plugins</td><td>请执行每个入选的通用登记函数。</td><td>模型、加载器、连接器等分别生效</td></tr>
+</tbody></table></div>
+<p>把 <code>ascend = vllm_ascend:register</code> 拆开。等号左边是用于筛选的入口名，冒号左边是 Python 模块，右边是模块里的函数。发行包叫 <code>vllm-ascend</code>，导入模块时用下划线 <code>vllm_ascend</code>。不要把这三个名字互换。</p>
+<details><summary>从键盘输入的 vllm serve 开始，第一次去哪里找代码？</summary>
+<p>先在 vLLM 仓库的打包配置里搜索命令名。冒号右边的 <code>main</code> 就是命令行入口。</p>
+<!--LOCAL:commandentry-->
+<p>顺着 <code>vllm/entrypoints/</code> 往下走。在 <code>cli/main.py</code> 第 108 行，框架让每个子命令声明自己接受哪些参数。<code>serve</code> 走到 <code>cli/serve.py</code> 第 204 行的 <code>make_arg_parser</code>。再进 <code>common/cli_args.py</code> 第 554 行，找到 <code>AsyncEngineArgs.add_cli_args</code>。</p>
+<!--LOCAL:parserplugins-->
+<p>这就解释了为什么一条请求还没发出去，日志里已经能看到通用插件。平台选择另有触发条件，下一讲沿着 <code>current_platform</code> 去找。</p></details>
+<details><summary>在自己的环境里查看登记信息，只读，不加载模型</summary>
+<p>在启动服务所用的 Python 环境中运行下面的教学脚本。它读取安装元数据，不调用入口函数，也不需要模型文件。</p>
+<pre># 教学示例，检查当前解释器能看到哪些入口，顺便排查虚拟环境混用。
+import sys
+from importlib.metadata import entry_points
+
+print("Python", sys.executable)
+for group in ("vllm.platform_plugins", "vllm.general_plugins"):
+    # ep.value 是登记的路径。这里只打印，暂不执行 ep.load()。
+    for ep in entry_points(group=group):
+        print(group, ep.name, ep.value)</pre>
+<p>按本文版本，应能找到平台组的 <code>ascend</code> 和通用组的 <code>ascend_model</code> 等入口。若一个都找不到，先对照解释器路径和实际安装位置。仅在磁盘上看到源码目录还不能证明它已登记到这个环境。</p>
+</details>
+<aside><b>本篇的阅读范围</b>　使用公开仓库中的 vLLM <code>b279cf7c</code> 和 vLLM-Ascend <code>34b9007cd</code> 两份代码。模型登记以 V4.1 为例。为方便看清执行路径，单独推演 A3、普通单进程执行器、无 Xlite 的文本解码分支。这个简化例子不代表完整模型能装进单卡。短片与实验均在浏览器中模拟。</aside>
+
+<!--LESSON platform 选平台-->
+<h2>找到了 ascend，离选中 NPU 还有几步？</h2>
+<p class="lead">假设你在日志里看到了 <code>Available plugins</code>。这个列表只能说明 vLLM 查到了名字。接下来还要筛选入口、导入函数、调用函数，才能决定本进程用哪个平台。</p>
+<!--FILM:activate-->
+<h3>入口函数返回的究竟是什么？</h3>
+<!--LOCAL:ascpath-->
+<p>引号很重要。这里返回的是字符串，末尾没有构造对象的括号。这个版本的 <code>register()</code> 直接返回类路径，即使这一步成功，也还没有验证 NPU 能否执行计算。</p>
+<details><summary>向前追两步，查看入口名单怎样筛选、怎样导入</summary>
+<!--LOCAL:filterplugins--><!--LOCAL:loadentry-->
+<p><code>plugin.load()</code> 找到入口指向的函数。随后平台选择代码才会执行 <code>func()</code>。导入异常要查看原始异常栈，特别是日志里的 <code>Failed to load plugin</code>。</p></details>
+<details><summary>如果 CPU 和外部平台都被发现，谁会胜出？</summary>
+<p>这个快照中，显式指定 <code>VLLM_TARGET_DEVICE=cpu</code> 时会在平台探测前返回 CPU 路径。其余情况先收集返回非空路径的候选，再分内置与外部两类。下面是后一条路径。</p>
+<!--LOCAL:probepf--><!--LOCAL:choosepf-->
+<p>恰好一个外部平台激活时优先选择它。两个及以上外部平台同时激活会报错。没有外部平台激活才判断内置候选，内置候选也有冲突和无匹配分支。这里的优先级来自 <code>vllm/platforms/__init__.py</code> 第 244–296 行。</p></details>
+<h3>哪一行真正创建了对象？</h3>
+<!--LOCAL:lazyplatform--><!--LOCAL:pftype-->
+<p>读这行时，从内向外看。<code>resolve_obj_by_qualname(...)</code> 取得类，再加一对 <code>()</code> 创建对象。<code>OOT</code> 是 out-of-tree 的缩写，说明实现来自主仓以外。具体设备类型看 <code>device_type</code>。</p>
+<div class="formula">入口函数 → 类路径字符串 → 类 → 平台对象<small>现在可以向 current_platform 问问题了，例如“设备类型是什么？”</small></div>
+<p>上面是按需初始化。某个模块第一次读取 <code>current_platform</code> 就可能触发它。不同进程的导入先后可能不同，排查时请记录进程号，别把几份日志当作一个进程的连续步骤。</p>
+
+<!--LESSON registry 找模型类-->
+<h2>平台选对了，为什么模型还可能用上游的类？</h2>
+<p class="lead">平台回答“在哪种设备上执行”。模型注册表回答“这个架构名要构造哪个类”。两件事各有入口，恰好可以用同一个 DeepSeek-V4.1 架构名来验证。</p>
+<!--FILM:modelkey-->
+<h3>从配置里的一个名字查起</h3>
+<pre>{"architectures":["DeepseekV41ForCausalLM"]}</pre>
+<p><code>architectures</code> 是候选架构名列表。这里只保留一个字段，便于追踪。先在两个仓库里分别搜索引号里的名字。</p>
+<!--LOCAL:regv--><!--LOCAL:rega-->
+<p>上游条目指向 <code>vllm.models.deepseek_v41</code>。通用入口 <code>ascend_model</code> 执行后，插件用相同的名字登记了 <code>vl_model.py</code> 中的包装类。下面这行说明同名时发生了什么。</p>
+<!--LOCAL:modelput-->
+<p>登记完成后，还要分清包装层、语言模型和实际的主干。沿<a href="@page(forward)#owner">Forward 系列的同名注册项</a>可以追到第 27 层，并检查执行的是谁的实现。</p>
+<details><summary>谁调用了登记函数，加载时又是谁查表？</summary>
+<!--LOCAL:generalentry--><!--LOCAL:modelplug--><!--LOCAL:modelget-->
+<p>入口加载保护变量保存在进程中。引擎核心和 Worker 包装层也有加载通用插件的代码，分别可查 <code>vllm/v1/engine/core.py</code> 第 160–162 行、<code>vllm/v1/worker/worker_base.py</code> 第 348–350 行。不要依靠另一个进程日志中的登记结果。</p>
+<p>在最后一段返回后设断点，查看 <code>arch</code>、<code>model_cls.__module__</code> 和 <code>model_cls.__name__</code>。本例沿通用登记生效、没有后续覆盖、走原生模型解析的路径继续。要追进文本主干，可以跳到<a href="@page(reader)#entry">按架构名查找模型类</a>。</p></details>
+<div id="pluginLab" class="box"><h3>动手试试，只放行 ascend 会怎样？</h3>
+<p>切换名单，观察两条路径。下方只模拟本文安装包的 5 个入口，假设导入和调用成功、无其他外部平台、未强制 CPU。操作只影响本页。</p>
+<div class="choices" id="pluginPresets"><button type="button" value="0">未设置</button><button type="button" value="1">只有 ascend</button><button type="button" value="2">只有 ascend_model</button><button type="button" value="3">两个都选</button><button type="button" value="4">空字符串</button></div>
+<label for="allowInput">自定义 VLLM_PLUGINS（用英文逗号分隔）</label>
+<input id="allowInput" type="text" autocomplete="off" placeholder="未设置，当前两个组均不筛选" spellcheck="false">
+<div id="allowReport" aria-live="polite"></div>
+<p><small>该版本按英文逗号切分，不自动去空格。试试在第二个名字前留一个空格。只选两个入口仍会排除另外三个通用入口，实际部署请核对所需功能。</small></p>
+<details><summary>为什么把输入框清空，结果与“未设置”不同？</summary>
+<!--LOCAL:envplugins-->
+<p>例如 <code>ascend, ascend_model</code> 切分后，第二项是 <code>" ascend_model"</code>，开头有一个空格。按名字逐字比较，它就不再匹配 <code>ascend_model</code>。</p></details></div>
+<p>现在可以解释一个常见现象了。日志里出现 <code>Platform plugin ascend is activated</code>，而模型类仍来自 <code>vllm.models</code>。先检查通用组名单与加载异常，再看是否有后续覆盖。此时无需改模型里的矩阵乘。</p>
+
+<!--LESSON workers 建 Worker-->
+<h2>谁把 auto 改成了 NPUWorker？</h2>
+<p class="lead">你已经知道当前平台和要用的模型类。接下来要创建一个能在设备上干活的对象。<b>Worker</b> 负责设备和执行环境，<b>ModelRunner</b> 负责把本轮计划整理成模型输入，并组织前向计算。</p>
+<!--FILM:prepareworker-->
+<h3>沿着一个字段读两个仓库</h3>
+<details><summary>从服务启动追到配置创建</summary>
+<p>看单个 Python API 服务进程的示例。<code>cli/serve.py</code> 第 184 行进入 <code>run_server</code>。服务端创建引擎客户端，把命令行参数整理成 <code>engine_args</code>，接着调用下面的方法。</p>
+<!--LOCAL:enginesetup-->
+<p>继续追到 <code>vllm/engine/arg_utils.py</code> 中的 <code>create_engine_config</code>。它会询问当前平台的设备类型，并构造下一段中的 <code>VllmConfig</code>。API 服务进程数和模型执行用的 Worker 数是两个不同的设置。</p></details>
+<p>在 vLLM 搜 <code>current_platform.check_and_update_config</code>。这里的 <code>self</code> 是 vLLM 正在组装的配置。前面选出的平台对象决定实际调用哪个方法，这就是插件能参与框架初始化的原因。</p>
+<!--LOCAL:updatecfg--><!--LOCAL:updateworker-->
+<p>进入昇腾仓库，跟到 <code>_setup_worker_and_scheduler</code>。这次只盯着配置里的 <code>parallel_config.worker_cls</code>，看谁写入它。</p>
+<!--LOCAL:chooseworker--><!--LOCAL:hwdefault-->
+<p>本例给定 A3、<code>worker_cls="auto"</code>、Xlite 关闭，得到的是 <code>vllm_ascend.worker.worker.NPUWorker</code>。如果自己指定了类路径，先核对这个分支有没有进去。310P 另有默认实现，不能把 A3 的结果当成所有卡的固定值。</p>
+<h3>回到 vLLM，找谁读取这个字段</h3>
+<!--LOCAL:newworker--><!--LOCAL:makeworker-->
+<p>包装层保存了真正的 Worker。框架只需调用约定好的方法，例如 <code>init_device()</code>、<code>load_model()</code> 和 <code>execute_model()</code>。具体类名可以由平台在配置阶段提供。</p>
+<details><summary>展开初始化顺序，找到设置 NPU 和创建 Runner 的代码</summary>
+<!--LOCAL:initorder--><!--LOCAL:devicebind--><!--LOCAL:makerunner-->
+<p>单进程执行器先让包装层建 Worker，再初始化设备，之后才加载模型。当前快照的普通文本路径使用 <code>worker/v2/model_runner.py</code>。若在其他版本读到 V1，先对照本地创建 Runner 的那一行。</p></details>
+<details><summary>源码里还有 patch，它与平台方法有什么关系？</summary>
+<p>平台方法是框架主动预留的调用位置。某些行为还通过导入补丁模块调整已有实现。要查一处行为为什么变了，先看平台方法，再检查相关补丁何时、在哪个进程导入。</p>
+<!--LOCAL:earlyhook--><!--LOCAL:patchwhen--><!--LOCAL:patchwhat-->
+<p>这里的 global 指当前进程范围。通用入口中的部分登记函数也会通过 <code>_ensure_global_patch()</code> 触发这条路径。Worker 构造时另有默认参数的调用，见第 6 讲。</p></details>
+<aside><b>给自己留两处断点</b>　第一处停在平台写回配置后，第二处停在包装层创建 Worker 后。前者看类路径，后者看对象的实际类型。两次读值对上，才说明这次配置真的被用到了。</aside>
+
+<!--LESSON roundtrip 跑一轮-->
+<h2>小林刚生成一个词，下一轮怎么算？</h2>
+<p class="lead">启动流程走完，模型和权重已经准备好了。假设小林刚得到编号 42 的词元，服务要继续回答。现在沿着 <code>scheduler_output</code> 这个变量，看看一轮工作怎样穿过两个仓库。</p>
+<!--FILM:requesttrip-->
+<p><b>调度结果是一份工作安排。</b>本轮给小林一个位置，运行器结合请求中已有的状态准备编号、位置和缓存映射。一次只安排一个新位置，也可能需要读很多旧位置。</p>
+<h3>① vLLM 安排本轮工作</h3>
+<!--LOCAL:engine-->
+<p>这里选 <code>EngineCore.step</code> 的普通分支。执行器用 <code>non_block=True</code> 接受任务，调用方得到可以稍后取结果的 Future。具体是否并行执行取决于执行器。</p>
+<details><summary>② 中间少了谁？展开执行器和包装层</summary>
+<!--LOCAL:exectask--><!--LOCAL:forwardtask-->
+<p>本例的 <code>UniProcExecutor.collective_rpc</code> 在本进程调用 <code>run_method</code>。包装层再把计划交给 <code>self.worker</code>。多进程执行器的传递过程会不同，可继续看<a href="@page(pp)">PP 系列</a>中的阶段交接。</p></details>
+<h3>③ 昇腾 Worker 把任务交给运行器</h3>
+<!--LOCAL:worker-->
+<p>打开昇腾的 <code>worker/v2/model_runner.py</code> 第 179 行，会看到 <code>NPUModelRunner</code> 继承了 <code>GPUModelRunner</code>。它会处理昇腾相关的准备工作，然后复用父类流程。</p>
+<details><summary>为什么在 NPU 上也会走到名字带 GPU 的 Python 文件？</summary>
+<!--LOCAL:parentstep--><!--LOCAL:modelcall-->
+<p>父类提供通用执行步骤。实际设备要结合上讲的绑定、运行时输入张量的 <code>device</code> 和实际调用的设备方法判断。如果启用了整图重放，可能不会逐次执行这行 Python。参见<a href="@page(graph)">图捕获系列</a>。</p></details>
+<h3>④ 用结果更新下一轮</h3>
+<!--LOCAL:takeout--><!--LOCAL:updatestep-->
+<p>本例假设采样选出编号 17。于是这一轮消费的是 42，得到的是 17。若请求尚未结束，下一轮才轮到 17 作为新输入。谁能排进下一轮、为什么选中 17，分别在<a href="@page(schedule)">调度</a>与<a href="@page(sample)">采样</a>中讲。</p>
+<aside><b>现在再看启动过程</b>　每轮都会传递新的计划。查入口、选平台、建 Worker 等准备工作已经完成，不需要每生成一个词就重做一次。</aside>
+
+<!--LESSON dispatch 到算子-->
+<h2>模型写的是 SiluAndMul，哪一步变成了 NPU 调用？</h2>
+<p class="lead">顺着模型里的 <code>self.act_fn(gate_up)</code> 往下找。假设 V4.1 的共享专家单独构造了 <code>DeepseekV41MLP</code>，这条分支没有配置限幅，普通自定义算子已启用。为了看清每次调用，先看即时执行。</p>
+<p>这里的激活层把两组数配对。一组决定通过多少，另一组提供内容。要是输入末维有 4 列，前两列和后两列配对，结果就剩 2 列。我们要查的是哪段代码实现了这个计算。</p>
+<!--FILM:oproute-->
+<p>跟着最后一帧算一遍。把 <code>[0, 1, 4, 2]</code> 从中间分开，左半边做 SiLU 激活，右半边提供要相乘的数。SiLU 的计算式是 <code>x / (1 + exp(−x))</code>。第一对得到 0 × 4 = 0，第二对得到约 0.731 × 2 = 1.462。这样就能用四个输入检查两边实现有没有按同样的顺序配对。</p>
+<h3>先看写模型的人调用了什么</h3>
+<!--LOCAL:mlpbranch-->
+<p><code>self.act_fn = SiluAndMul()</code> 在搭模型时执行。<code>self.act_fn(gate_up)</code> 在处理输入时执行。两行中间隔着构造对象和选择方法两个步骤。</p>
+<details><summary>第一步，谁登记了类名，构造时谁查表？</summary>
+<!--LOCAL:opinit--><!--LOCAL:opnames--><!--LOCAL:opput--><!--LOCAL:opget-->
+<p>这里查的是 Python 类名 <code>SiluAndMul</code>。只登记模型架构名，不会自动增加这一项。拿到新模型先检查它构造的是否真是这个类。</p></details>
+<details><summary>第二步，为什么拿到了昇腾子类，还要检查前向方法？</summary>
+<!--LOCAL:opcache--><!--LOCAL:opnative--><!--LOCAL:opdispatch-->
+<p>在这里看 <code>_forward_method</code>。若原生分支提前返回，类名即使包含 Ascend，也不能据此断言运行时调用了 <code>npu_swiglu</code>。原生张量计算也可能在 NPU 上执行。</p></details>
+<h3>最后看传入张量时真正调用的接口</h3>
+<!--LOCAL:npuswi-->
+<div class="box" id="branchLab"><h3>改一个条件，看看该跟到哪一行</h3>
+<p>固定 A3 与单独的共享专家分支。第二排指 <code>dispatch_forward</code> 中最终算出的 enabled，已考虑强制启用条件。</p>
+<div class="choices" id="limitCase"><button value="0">不设限幅</button><button value="1">设置限幅</button></div>
+<div class="choices" id="enabledCase"><button value="1">自定义算子启用</button><button value="0">自定义算子关闭</button></div>
+<div id="branchReport" aria-live="polite"></div></div>
+<details><summary>带限幅的分支又去了哪里？</summary><!--LOCAL:npulimit-->
+<p>此时下一站是 <code>DeviceOperator.clipped_swiglu</code>。要继续按实际硬件追踪。若部署把共享专家并入融合路径，独立的 MLP 也可能没有被构造，先检查 <code>model.py</code> 第 303–317 行。</p></details>
+<h3>注意力也是这样替换的吗？</h3>
+<p>换个问题。注意力有多种读写历史的方式，框架可能先问平台“这种配置应该用哪个后端？”后端就是实现这套计算和数据布局的一组代码。它与刚才按类名登记激活层的机制不同。</p>
+<details><summary>对读通用路径与 V4.1 的专用路径</summary>
+<p>通用路径从 <code>vllm/v1/attention/selector.py</code> 进入，调用当前平台方法，再进入昇腾选择器。</p>
+<!--LOCAL:attquery--><!--LOCAL:backend--><!--LOCAL:attmap-->
+<p>通用表中 <code>(False, False, False)</code> 表示这三个开关都关。要走到这张表，还需要前面的专用路径没有返回，硬件与并行路径也要匹配。不能只看表里有一个类就认定它会被调用。</p>
+<p>回到 V4.1，在 <code>DeepseekV41Attention</code> 的构造函数里还能看到专用选择逻辑。这里连计算实现和长程缓存类都一起选了。</p>
+<!--LOCAL:attv41-->
+<p>因此遇到新注意力层，先找到实际构造代码，再确认缓存规格和读写布局是否一致。接着读<a href="@page(kv)#adapt">KV Cache 的适配步骤</a>。对激活、归一化等操作，可以接着读<a href="@page(op)">算子系列</a>。</p></details>
+
+<!--LESSON diagnose 查问题-->
+<h2>接入有没有成功，怎样一步步证明？</h2>
+<p class="lead">回到最初的问题。两台机器用同样的模型，日志里都出现了 ascend，其中一台却没有进入昇腾包装类。先找两边第一个不同的值。</p>
+<!--FILM:troubleshoot-->
+<h3>把断点放在能验证判断的位置</h3>
+<p>下表是本文分支的预期值。左边找写入位置，右边找首次使用位置。调试时区分服务进程、引擎进程和工作进程，记录所在进程号与实际执行路径。</p>
+<div class="table"><table><thead><tr><th>想确认什么</th><th>在哪儿观察</th><th>本例的证据</th></tr></thead><tbody>
+<tr><td>插件能被发现吗？</td><td><a href="#discovery">入口查询脚本</a>和 plugins/__init__.py 第 86 行</td><td>ascend 和 ascend_model 都能导入</td></tr>
+<tr><td>平台选对了吗？</td><td><a href="#platform">platforms/__init__.py</a> 第 325 行</td><td>平台对象类型是 NPUPlatform，设备类型为 npu</td></tr>
+<tr><td>模型登记生效吗？</td><td><a href="#registry">model_loader/utils.py</a> 第 392 行之后</td><td>model_cls.__module__ 指向 vllm_ascend.models.deepseek_v41.vl_model</td></tr>
+<tr><td>谁接收计划？</td><td><a href="#workers">worker_base.py</a> 第 413 行之后，昇腾 worker.py 第 1047 行</td><td>实际对象是 NPUWorker，调用的是 NPUModelRunner</td></tr>
+<tr><td>方法选对了吗？</td><td><a href="#dispatch">custom_op.py</a> 第 134 行之后，昇腾 activation.py 第 39 行</td><td>普通分支绑定 forward_oot，传入 NPU 张量后调用 npu_swiglu</td></tr>
+</tbody></table></div>
+<div class="box" id="debugLab"><h3>换一条故障线索</h3><p>下面是教学观测值。每次只改变一个条件，看看最早从哪里开始核对。</p>
+<div class="choices" id="symptomCase"><button value="0">查不到入口</button><button value="1">模型类不对</button><button value="2">Worker 不对</button><button value="3">算子断点没停</button><button value="4">结果有偏差</button></div>
+<div id="debugReport" aria-live="polite"></div></div>
+<h3>拿到一个新模型，哪些地方值得改？</h3>
+<p>假设新模型沿用上游主干，只在一个前馈层增加了限幅。先比较原模型和 vLLM 实现对这一字段的读取。若普通模型路径能读到限幅，且两个仓库已有匹配实现，就先用同一组张量验证。只有找到具体缺口，才有理由增加实现。</p>
+<ol class="steps"><li><b>缺少模型结构。</b>先查架构注册、构造函数、权重映射与 forward。通用结构可以在 vLLM 模型层实现，昇腾专用结构也可以从插件的通用入口登记。复用现有 NPU 平台，无需为每个模型增加平台入口。</li>
+<li><b>缺少设备实现。</b>先判定这是一个普通自定义算子、通用注意力后端，还是模型内部的专用路径。对照输入输出、精度、缓存读写和并行约定，再决定接入位置。</li>
+<li><b>验证完整请求。</b>固定权重、词元编号与位置，先比单层输入和输出，再比较整段预填充和追加一步的末位分数。接着才测混批、多卡与图模式。误差阈值要按精度和参考实现确定。仅仅能返回文字还无法证明接入正确。</li></ol>
+<p>最后试着不看页面讲一遍。谁让 vLLM 找到平台？谁把模型名对应到类？谁接收每一轮的计划？实际计算时，哪个方法拿到了张量？能为这四个问题各给出一处源码证据，就可以用同样的方法去读下一个模型了。</p>

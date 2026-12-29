@@ -1,0 +1,60 @@
+/* 入门路线排在原书架前，保留原来的三列与双列布局。 */
+/* 调用栈按外层到内层排列。窄屏时把解释移到栈下方。 */
+#traceOut{display:grid;grid-template-columns:minmax(230px,2fr) minmax(0,3fr);align-items:center;gap:20px;margin:20px 0;min-height:230px}
+#traceOut p{margin:.45em 0;overflow-wrap:anywhere}
+.callFrames{list-style:none;padding:0;margin:0;display:grid;gap:6px}
+.callFrames li{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:9px 11px;background:#dfede4;color:#153e37;border-left:3px solid #8aaf99;border-radius:4px;font-size:15px}
+.callFrames li:nth-child(2){margin-left:10px}.callFrames li:nth-child(3){margin-left:20px}.callFrames li:nth-child(4){margin-left:30px}
+.callFrames li:last-child{background:#0a695f;color:white;border-color:#f4cc8f}
+.callFrames span{font-size:13px}
+.pickline{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:10px 0}
+.pickline .choices{margin:0}
+.pickline>b{min-width:3em}
+#traceLab button:disabled{opacity:.45;cursor:default}
+@media(max-width:680px){#traceOut{grid-template-columns:minmax(0,1fr);gap:12px}.callFrames li{font-size:14px}.callFrames span{font-size:12px}}
+#primer .shelf{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:760px){#primer .shelf{grid-template-columns:minmax(0,1fr)}}
+.library .road a:first-child{grid-column:1/-1;background:#dceee6;border:1px solid #a9cabe}
+#primer .volume .title small{width:auto}
+#whichFile button{font:14px/1.7 Consolas,monospace;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#fileTip,#modelReport{background:#e7f2eb;border-left:4px solid #176f60;padding:13px 16px;border-radius:4px;margin:16px 0 0}
+#modelJson{display:block;width:100%;box-sizing:border-box;padding:16px;font:15px/1.55 Consolas,monospace;border:1px solid #376661;border-radius:8px;background:#143d3b;color:#fffae8;resize:vertical;tab-size:2;min-height:135px;overflow-wrap:anywhere}
+#modelReport{white-space:pre-wrap;font-variant-numeric:tabular-nums}
+.readGrid{display:flex;align-items:center;flex-wrap:wrap;justify-content:center;gap:24px;text-align:center;margin:24px 0}
+.readGrid span{display:inline-grid;place-items:center;min-width:32px;width:clamp(32px,5vw,50px);aspect-ratio:1;margin:2px;border-radius:4px;background:#e7ece6;font:600 18px Consolas,monospace}
+.readGrid .active{background:#0a695f;color:white}
+.readGrid>div:last-child .active{background:#a34028}
+#caseRows>div{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) minmax(165px,36%);gap:4px 12px;margin:0 0 14px;padding-bottom:12px;border-bottom:1px dashed var(--line)}
+#caseRows :is(input,select){display:block;width:100%;box-sizing:border-box;min-width:0;padding:8px 10px;font-family:inherit;font-size:16px;line-height:1.45;border:1px solid #94b1a2;border-radius:6px;background:#fff;color:var(--ink)}
+#caseRows small{grid-column:1/-1;display:block}
+#caseRows small:empty,#caseScore:empty{display:none}
+#caseScore{margin-top:14px;font-weight:700}
+#practice summary{cursor:pointer;color:var(--teal);font-weight:700}
+/* 接入实验把平台和模型两条结果并排，窄屏改为上下排列。 */
+#allowInput{display:block;box-sizing:border-box;width:100%;margin-top:6px;padding:12px;font:16px/1.45 Consolas,monospace;border:1px solid #78938b;border-radius:6px;color:var(--ink);background:white}
+.bridgeGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:10px;margin:16px 0 10px}
+.bridgeResult{padding:14px 16px;background:#e5f3e9;border-left:4px solid #176f60;border-radius:4px}
+.bridgeResult.pending{background:#fff0df;border-color:#aa5030}
+.bridgeResult b{display:block;margin:3px 0}
+#pluginLab,#branchLab,#debugLab{overflow-wrap:anywhere}
+#pluginLab small{display:block}
+#branchLab .choices+#enabledCase{margin-top:10px}
+#keys pre code,#slots pre code{font:inherit;background:transparent;padding:0;color:inherit}
+#keys td,#slots td{overflow-wrap:anywhere}
+#keys .table table,#slots .table table{table-layout:fixed;min-width:620px;width:100%}
+#keys .table th:first-child,#slots .table th:first-child{width:24%}
+#keys .table th:nth-child(2),#slots .table th:nth-child(2){width:31%}
+.landingLog{font-size:15px;line-height:1.95;margin:18px 0 14px 0;font-variant-numeric:tabular-nums}
+.landings{display:grid;gap:12px;font-size:16px;line-height:1.65;font-variant-numeric:tabular-nums}
+.destination{display:grid;grid-template-columns:6em 1fr;gap:4px 12px;align-items:center}
+.destination>div:last-child{grid-column:2}
+.slotCells{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;text-align:center;font-size:14px}
+.slotCells>*{padding:6px 0;border-radius:5px;display:grid;align-content:center;background:#e5eae2;color:#4e6760}
+.slotCells strong{color:#fffef6;background:#0a695f;line-height:1.5}
+.destination+.destination strong{background:#f4cc8f;color:#183f3c}
+.slotCells em{font-style:normal}
+.mismatched .slotCells strong{background:#ac432e;color:#fffef6}
+.mismatched .total{color:#ac432e}
+@media(max-width:650px){.destination{grid-template-columns:minmax(0,1fr)}.destination>div:last-child{grid-column:1}.slotCells{gap:2px;font-size:12px}.landingLog{font-size:14px}}
+@media(min-width:901px){#model .shelf{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}}
+@media(max-width:630px){#caseRows>div{grid-template-columns:1fr}.readGrid{gap:12px}#whichFile button{padding:8px 10px;text-align:left}#modelJson{font-size:14px;padding:10px}#caseForm button{margin-bottom:8px}}

@@ -1,0 +1,39 @@
+<!--LESSON dspark 先写草稿-->
+<h2>请一位助手先拟五个字，主笔怎样把关？</h2>
+<p class="lead">普通自回归解码每次根据已确认的前文生成下一个 token。DSpark 先用较轻的草稿模型提出一段候选，再让目标模型在一次验证前向中检查多个位置。前面连续猜对得越多，通常越有机会省下目标模型的调用。</p>
+<p>假设一个字正好是一个 token。用最简单的贪心规则，目标模型每次都会选分数最高的字。它能一次检查多个位置，但每个位置只能看前面的内容。现在让草稿写“我喜欢读书”。</p>
+<!--FILM:dspark-->
+<!--LESSON acceptance 验证候选-->
+<h2>猜到第三个字出错，第四个字还能用吗？</h2>
+<p>第 4 个字“读”是跟着“我喜欢”猜出来的。主笔把“欢”改成“爱”后，即使“读”碰巧还对，也要从新的前文“我喜爱”重新推测。试着把第一个错误往后挪。五个都对时，目标模型还可以多给一个 token。</p>
+<div class="box"><h3>一次验证，实际向前走几步？</h3>
+<p>假设每格恰好对应一个 token。选择第一个出错的位置，观察哪些字会进入正式上下文。</p>
+<div class="choices" id="guess"><button value="0">首个就错</button><button value="2">第 3 个错</button><button value="4">第 5 个错</button><button value="5">全部猜对</button></div>
+<div id="verdict" aria-live="polite"></div>
+<small>仅示范贪心验证，忽略 EOS、长度上限和调度裁剪。随机采样需要按采样算法做接受与纠正，不能只比较两个 token 是否相同。</small></div>
+<!--LESSON draftcode 追草稿源码-->
+<h2>跟着一个层号读两处源码</h2>
+<p>草稿为什么能接着主干写？配置 <code>dspark_target_layer_ids</code> 为 [37, 38, 39]。草稿端取进入这三层前的向量，转换成自己的输入，准备好上下文的窗口缓存，再从最后一个已知 token 出发提出候选。</p>
+<p>以配置里的 37 为例。下面的 V1 Runner 分支把 37 加 1，登记为 38。模型遍历到 L37 时也把自己的编号加 1，得到 38，正好匹配。此时还没运行 L37，取得的是<b>进入该层时</b>的隐藏状态。</p>
+<!--SNIP:runner-->
+<!--SNIP:hidden-->
+<h3>源码里有三个容易混淆的数字</h3>
+<div class="ribbon"><div><b>3 层</b>草稿网络深度<small>有三份额外的窗口缓存。</small></div><div><b>5 个候选</b>本例的推测长度<small>由推测配置控制，实际可受裁剪。</small></div><div><b>128 个位置</b>部署示例的 KV 块长<small>描述缓存分配单位。</small></div></div>
+<!--SNIP:draftCfg-->
+<p><code>self.block_size</code> 在这里读的是 <code>dspark_block_size</code>。本例这个值和 <code>num_speculative_tokens</code> 都是 5，前者来自草稿模型结构，后者属于运行时推测配置。它们都与 KV 页的 128 分开看。</p>
+<p>还可以在<a data-src="cfg">模型配置</a>里找到 <code>dspark_n_routed_experts=128</code> 和 <code>dspark_num_experts_per_tok=3</code>。对照主干的 384 选 6，草稿每层只需从 128 个路由专家中挑 3 个。</p>
+<h3>为什么提出 5 个候选，有时要准备 6 个查询位置？</h3>
+<p>把最后一个已知 token 叫作锚点。看提出候选的模块 <code>AscendDSparkProposer</code>，如果从锚点位置就开始预测，5 个查询位置足够。否则要给锚点单留一位，合计 6 个位置。两个分支提出的候选数相同。</p>
+<!--SNIP:anchor-->
+<h3>目标模型怎么决定在哪里停？</h3>
+<!--SNIP:greedy-->
+<p>上面两行位于上游贪心校验循环内部。变量 <code>rejected</code> 一旦为真，循环就不再提交后续草稿。全对才走追加 bonus token 的分支。性能评估应同时记录平均接受长度、每轮草稿和验证耗时、实际输出速度。接受率低时，额外计算可能抵消收益。</p>
+<div class="links"><a data-src="targets">主干取辅助状态 ↗</a><a data-src="storeDraft">草稿窗口写入 ↗</a><a data-src="proposer">提出候选 ↗</a><a data-src="bonus">全部接受后的处理 ↗</a></div>
+<!--LESSON budget 算额外成本-->
+<h2>草稿也要占用显存，怎样评估收益？</h2>
+<p>每个草稿层都要暂存最近的上下文。下面用 V4.1 的非打包 BF16 示例来算。把一份缓存的存储要求叫作“规格”，一起申请编号的几份规格组成一组。每个编号对应四列存储空间，分别由四个底层张量提供。新增的三份窗口能放进现有列宽。<a href="deepseek-v41-kv.html#pool-film">看动画回顾四列怎样共用编号</a>。</p>
+<div class="box"><div id="draftToggle" class="choices"><button value="0">仅主干</button><button value="1">加入三层草稿</button></div>
+<div id="draftLayout" aria-live="polite"></div>
+<p>原有四个底层张量仍能容纳新增窗口的页宽。草稿层单独拿块号，会消耗池中的可用编号。实际部署还要考虑额外权重、临时激活和提前预留的候选位置，最终能给 KV 的总预算也可能变小。</p>
+<a data-src="draft">核对这组数字的上游测试 ↗</a></div>
+<aside><b>主笔省时间了吗？</b>假设普通解码一步 10 毫秒，带草稿的一轮共 18 毫秒。若平均确认 3 个 token，每个只花 6 毫秒。如果总是首个就错，每个要花 18 毫秒。数字用于手算，实际收益要在同一批请求上测。</aside>

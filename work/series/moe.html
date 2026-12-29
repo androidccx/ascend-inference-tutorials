@@ -1,0 +1,26 @@
+<!--LESSON moe 挑专家-->
+<h2>同一个“行”字，为什么会走不同的计算路径？</h2>
+<p class="lead">假设分词后，“银行”和“步行”里的“行”恰好都是同一个 token。算到“行”时，模型已经读过前面的“银”或“步”。经过注意力层，两处“行”的向量就可能不同。这会影响模型接下来选哪些网络处理它。</p>
+<p>打开 V4.1 主干第 27 层（编号 L26），看前馈网络。MoE（Mixture of Experts，混合专家）在这里准备了许多套网络参数，每一套叫一个<b>专家</b>。路由器负责挑选要参与本次计算的专家。</p>
+<p>可以把一层想成会诊。共享专家每次都参与，路由器根据当前向量选出另外几位专家，并给他们的意见分配不同权重。每个专家都是一个学习出来的前馈网络，通常没有人为指定的学科标签。</p>
+<div class="ribbon"><div><b>384 个可选</b><code>n_routed_experts</code><small>本层路由专家总数。</small></div><div><b>每次选 6 个</b><code>num_experts_per_tok</code><small>每个 token 单独选。</small></div><div><b>另有 1 个共享</b><code>n_shared_experts</code><small>不占这 6 个名额。</small></div></div>
+<p>专家会返回一行数。先只盯住其中一个数。专家 96 算出 4，路由器分给它的权重是 0.12，它就贡献 4 × 0.12 = 0.48。下面的编号和数值都是手算示例。</p>
+<aside><b>先在前向里找到路由。</b>第 27 层先调用注意力，再准备前馈输入。此时层还没有返回。调用 <code>self.mlp</code> 才进入这个例子的 MoE。看<a href="@page(forward)#nest">注意力、解码层和主干各自在等谁</a>。</aside>
+<!--FILM:moe-->
+<!--LESSON weights 算贡献-->
+<h2>六个专家给了六份结果，应该听谁的？</h2>
+<p>在普通打分路径上，路由器将每个 5,120 维输入映射成 384 个分数。选择逻辑考虑打分函数和修正偏置，留下 6 个编号及其权重。每个专家处理同一份输入，最后把路由分支加权、缩放，再与共享分支相加。实际融合算子可以把几步合并执行。</p>
+<div class="box">
+<h3>手算“行”这个 token 的一个输出分量</h3>
+<p>为了看清加权过程，先给出一组假设的路由结果，只看输出向量中的一个数。点击专家，观察它贡献了多少。编号和权重是教学数据。</p>
+<div id="experts" class="expertList"></div><div id="part" aria-live="polite"></div>
+<div class="formula">共享 0.50 + 1.5 × 路由 2.12 = <b>3.68</b><small>归一化权重之和是 1，1.5 来自主干配置 routed_scaling_factor。</small></div>
+</div>
+<!--LESSON router 读路由源码-->
+<h2>源码里先找 gate，再找 experts</h2>
+<p>在 <code>DeepseekV41MoE.forward</code> 里，先看 <code>is_internal_router</code>。若为真，打分交给融合实现。下面摘录外部打分分支。把输入想成 N 行，每行代表本批次一个 token。</p>
+<!--SNIP:gate-->
+<p>接着回看构造函数，<code>FusedMoEFactory</code> 收到 <code>top_k=config.num_experts_per_tok</code>。这说明 6 是模型规定的专家数。注意力的 <code>index_topk=512</code> 用来选历史位置，两处 Top-K 处理的对象完全不同。</p>
+<div class="links"><a data-src="cfg">核对模型配置 ↗</a><a data-src="factory">路由与共享分支 ↗</a><a data-src="mix">结果合并 ↗</a></div>
+<!--SNIP:factory-->
+<aside><b>回到“行”字。</b>两段上下文可能让它拿到不同的分数、入选名单或权重。只凭汉字无法断定专家 17 一定入选。要验证猜测，应在同一层记录两次真实请求的路由编号与权重，先对齐分词结果，再做比较。</aside>

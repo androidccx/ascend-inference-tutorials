@@ -1,0 +1,29 @@
+<!--LESSON ep 找目的卡-->
+<h2>编号 100 的专家在哪张卡？</h2>
+<p class="lead">EP（Expert Parallelism）把同一层的专家权重分给一组设备。路由器给出专家编号，框架再查它在哪个 rank 上。这里把 rank 理解成组内的一个工作进程，示例中每个进程使用一张 NPU 卡。</p>
+<p>假设你负责追踪一条从 0 号卡出发的请求。V4.1 的一层有 384 个可选的前馈网络，每个叫作一个专家。路由器为当前 token 选出了 <b>3、17、50、96、100、383</b>。这是六个专家编号，接下来要把它们换成卡号。</p>
+<p>先假设只有 8 张卡，按编号连续均分。每张卡放 384 ÷ 8 = 48 位。卡 0 放 0～47，卡 1 放 48～95，卡 2 放 96～143。找专家 100 的快捷方法是 100 ÷ 48 取整数部分，得到卡 2。专家 96 也在那里。</p>
+<!--FILM:ep-->
+<div class="box"><h3>给六个专家找地址 <small>切换 EP 规模，观察编号与卡的关系</small></h3>
+<p>按连续编号均分 384 个路由专家，不加冗余副本。当前 token 从 rank 0 出发。只画有任务的卡，未选中的卡仍持有专家权重。</p>
+<div class="choices" id="epSizes"><button value="1">EP 1</button><button value="2">EP 2</button><button value="4">EP 4</button><button value="8">EP 8</button><button value="16">EP 16</button></div>
+<div id="epMap" aria-live="polite"></div></div>
+<aside>切到 EP 2，追踪交给卡 1 上 E383 的那一行。沿着<a href="@page(dp)#join">两张卡怎样分配专家任务</a>和<a href="@page(dp)#slots">两个 token 怎样分别取回结果</a>继续读。需要定位调用顺序，可以回看<a href="@page(forward)#route">路由在 forward 里的位置</a>。</aside>
+<!--LESSON dispatch 追踪往返-->
+<h2>输入只有一行，出发后怎么再合回来？</h2>
+<p>切到 EP 8。编号 96 和 100 都在 rank 2。对同一个 token，这张卡有两份专家计算任务。回传时必须能认出两份结果都属于原来那一行。</p>
+<ol class="steps">
+<li><b>分发 Dispatch。</b>把 token 的隐藏向量和路由信息发到持有目标专家的 rank。目的地有多个专家时，可以在当地再分派。</li>
+<li><b>本地计算。</b>同一专家收到的多行输入可以放在一起做矩阵计算。若本卡没有命中，就没有这条 token 对应的路由专家任务。</li>
+<li><b>合并 Combine。</b>按分发时保留的对应关系，把专家输出归回原来的 token，结合权重形成路由结果。跨卡搬运的主要是激活和结果，专家权重通常留在原地。</li>
+</ol>
+<!--SNIP:send-->
+<!--SNIP:comm-->
+<p>注意第二段中的 <code>combine_metadata</code> 来自第一段的 <code>token_dispatch_output</code>。分发留下了对应关系，合并时靠它把结果还给正确的输入行。两段之间省略了本地计算。</p>
+<!--LESSON rank 划分本卡范围-->
+<h2>源码怎样知道自己负责哪一段？</h2>
+<!--SNIP:ep-->
+<p>先从 <code>get_ep_group()</code> 得到组大小和当前编号。上面是连续均分时的物理槽范围，每个槽放一套专家参数。rank 2 的起点是 2 × 48 = 96，终点是 144，所以包含 96～143。启用副本或重新布局后，还要查逻辑专家到物理槽的映射。</p>
+<p>在 <code>moe_comm_method.py</code> 中，沿着 <code>token_dispatch</code> 追到本地 MLP，再看结果如何送回。后端有 AllGather、AlltoAll、MC2 等实现。上面的目的卡数量只描述专家归属，实际通信还取决于选中的实现，不能直接当成网络包数。</p>
+<div class="links"><a data-src="epgroup">读取 EP 组 ↗</a><a data-src="dispatchMoE">分发与本地计算 ↗</a><a data-src="epguide">官方部署中的 EP ↗</a></div>
+<aside><b>对照部署参数。</b>文档的一组示例为 DP8、TP1、EP8，并启用 <code>--enable-expert-parallel</code>。DP 在不同工作进程间分请求，TP 在同一层切分张量，EP 在 MoE 层切分专家。它们可以使用同一批设备，不能直接把三个数字相乘算卡数。KV 也不能简单按 EP 数等分。</aside>
