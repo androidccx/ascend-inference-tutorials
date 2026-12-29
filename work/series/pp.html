@@ -1,18 +1,21 @@
 <!--LESSON pp 拆分模型-->
 <h2>一张卡装不下 40 层，把模型从中间切开会怎样？</h2>
-<p class="lead">PP（Pipeline Parallelism）沿网络深度切分模型。假设前一段负责 L0～19，后一段负责 L20～39。第一段处理完小批次 A，把中间向量传给第二段，同时可以开始处理小批次 B。</p>
+<p class="principle"><b>流水线并行让不同设备依次接手同一份工作。</b>一张卡只需装下自己负责的几层。上一段传给下一段的是算到一半的特征，后一段从这里继续，因此所有层仍然按原来的顺序执行。</p>
+<p>PP（Pipeline Parallelism）沿网络深度切分模型。假设前一段负责 L0～19，后一段负责 L20～39。第一段处理完小批次 A，把中间向量传给第二段，同时可以开始处理小批次 B。</p>
 <p>L0 是第一层，L39 是最后一层。想象两位编辑接力处理稿件，第一位负责初审，第二位负责终审。稿件 A 交给终审后，初审就能接手稿件 B。这里的一份稿件代表一个独立的小批次。先把 V4.1 的 40 层当作普通顺序网络来理解，最后再看真实模型的限制。</p>
 <!--FILM:pp-->
 <p>第 2 格两张卡都在忙，处理的分别是 B 和 A。单独看 A，它仍要依次走完两段。如果只有 A，两张卡还会同时忙吗？下一讲把小批次数改成 1 试试。</p>
 <!--LESSON schedule 排时间表-->
 <h2>为什么来了更多请求，设备反而更少空等？</h2>
+<p class="principle"><b>空等来自前后依赖。</b>第一小批还在前段时，后段没有东西可算。等第一小批进入后段，前段就能接第二小批。用两段算三批，理想情况下只要四段时间，第一段和最后一段仍各有一张卡闲着。</p>
 <div class="box"><h3>给流水线排时间表 <small>每格代表一个阶段处理一个小批次的时间</small></h3>
 <div class="inputs"><label>阶段数<select id="stages"><option value="1">1 段</option><option value="2" selected>2 段</option><option value="4">4 段</option></select></label><label>独立小批次数<select id="batches"><option value="1">1 个</option><option value="2">2 个</option><option value="3" selected>3 个</option><option value="4">4 个</option><option value="6">6 个</option></select></label></div>
 <div id="timetable" aria-live="polite"></div>
 <small>假设各段耗时相同、忽略传输。不同切分下每格的实际时长可能不同。字母是不同小批次，灰色是空等的时间，称为流水线气泡。</small></div>
 <p>同一个小批次依然要依次通过每段。只有一个请求逐 token 解码时，通常要等前一个结果才能决定下一个输入。多批次可以填补空闲，提高整体吞吐。切得更细也会增加传输，单请求延迟未必降低。</p>
 <!--LESSON boundary 读分层源码-->
-<h2>源码中从 make_layers 找分界</h2>
+<h2>后半段的第一层，为什么不能重新从第 0 层加载？</h2>
+<p class="principle"><b>每张卡都得知道从哪里接手、算到哪里交出去。</b>例如 6 层分两段，前段负责第 0、1、2 层，后段负责第 3、4、5 层。后段本地第一层仍要加载全模型第 3 层的权重。保留全局编号可以避免取错参数。</p>
 <!--SNIP:pp-->
 <p>V4.1 的构造函数把层数和创建单层的方法交给 <code>make_layers</code>。在 vLLM 的通用实现中，先取出本阶段的起止下标，只创建这个范围里的实际层，其他位置用 <code>PPMissingLayer</code> 占位。保留全局层号便于对照权重名字。</p>
 <!--SNIP:split-->
@@ -21,6 +24,7 @@
 <div class="links"><a data-src="ppbase">通用分层与占位 ↗</a><a data-src="ppref">参照中间张量交接 ↗</a><a data-src="ppforward">再对照 V4.1 forward ↗</a></div>
 <!--LESSON check 查跨层依赖-->
 <h2>切分前，找出跨越边界的每条连线</h2>
+<p class="principle"><b>切开模型时，所有跨过切口的依赖都得有交接办法。</b>如果后段只读前段最后一个输出，传这个结果就够了。若还会用到更早一层的记录，就要把它也交过去，或让后段能取到它。</p>
 <p>在 V4.1 中，有些层会使用更早的层保存的历史向量（KV）以及挑出来的位置编号。这就像终审还要看初审留在桌上的原稿。即使交接了当前稿件，终审仍然缺资料。</p>
 <div class="formula">L20 保存历史　·　L24 选出位置　→　L26 读取两者<small>试着把切分线画在 L24 之后，两份资料都会跨过这条线。</small></div>
 <div class="links"><a data-src="plan">追踪 V4.1 的来源层 ↗</a></div>

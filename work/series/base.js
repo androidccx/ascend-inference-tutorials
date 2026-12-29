@@ -26,6 +26,26 @@ Object.assign(links,{
  bonus:upstream+'v1/sample/rejection_sampler.py#L747'
 })
 document.querySelectorAll('[data-src]').forEach(el=>{el.href=links[el.dataset.src];el.target='_blank';el.rel='noopener noreferrer'})
+// 读者可以先看原理和例子。只切换包含代码的折叠框，不干扰其他提示和练习。
+const sourceFolds=Array.from(document.querySelectorAll('main details')).filter(panel=>{
+ if(panel.querySelector('.excerpt'))return true
+ // 手写示例以讲解注释开头，普通配置表仍保留原来的展开状态。
+ return Array.from(panel.querySelectorAll('pre')).some(p=>/^(#|\/\/)/.test(p.textContent))
+})
+const sourceSwitch=$('sourceSwitch')
+function updateSourceSwitch(){
+ const allOpen=sourceFolds.every(f=>f.open)
+ sourceSwitch.textContent=allOpen?'收起本系列源码':'展开本系列源码'
+ sourceSwitch.setAttribute('aria-expanded',String(allOpen))
+}
+sourceSwitch.hidden=!sourceFolds.length
+sourceSwitch.onclick=()=>{
+ const expand=!sourceFolds.every(f=>f.open)
+ sourceFolds.forEach(f=>f.open=expand)
+ updateSourceSwitch()
+}
+sourceFolds.forEach(f=>f.addEventListener('toggle',updateSourceSwitch))
+updateSourceSwitch()
 // 源码默认带讲解。只隐藏本讲义添加的行，保留上游注释和可复制的原始缩进。
 document.querySelectorAll('.excerpt').forEach(box=>{
  const notes=box.querySelectorAll('.guide-note')

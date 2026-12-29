@@ -123,3 +123,21 @@ nav a:first-child{color:#fce4b2}article{padding:46px 0}
 .library .road a{text-align:center}
 @media(max-width:760px){.feature{grid-template-columns:1fr}.library .road{grid-template-columns:repeat(2,minmax(0,1fr))}.library .road a{padding:8px 2px;font-size:14px}.road a small{margin-right:4px}.feature b{font-size:21px}}
 @media(max-width:360px){.library .road a small{display:none}}
+
+/* 每讲先读这一段，读者不用打开代码也能跟着算。 */
+article .principle{border-left:3px solid var(--teal);padding-left:1em;margin:1.1em 0 1.25em;color:var(--ink);line-height:1.95}
+.principle b{color:var(--teal)}
+details.source-read{margin:1em 0;padding:12px 16px;border:1px solid var(--line);border-radius:9px;background:#f6f6eb}
+.source-read summary{overflow-wrap:anywhere;font-size:16px}
+#sourceSwitch{font-size:15px;padding:6px 12px}
+#prefixView table{min-width:0;width:100%;font-variant-numeric:tabular-nums}
+#prefixView td,#prefixView th{padding:.5em;white-space:normal}
+#miniMixture .worked{background:var(--soft);border-color:var(--teal)}
+#miniMixture small{display:block}
+@media(prefers-reduced-motion:no-preference){
+ #miniMixture .worked,#prefixView tbody tr{animation:readStep .36s ease-out backwards}
+ #prefixView tr:nth-child(2){animation-delay:.09s}
+ #prefixView tr:nth-child(3){animation-delay:.18s}
+ #prefixView tr:nth-child(n+4){animation-delay:.27s}
+ @keyframes readStep{from{opacity:.25;transform:translateY(5px)}}
+}

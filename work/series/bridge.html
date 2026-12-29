@@ -1,9 +1,10 @@
 <!--LESSON discovery 找入口-->
-<h2>命令里只有 vLLM，昇腾代码从哪儿进来？</h2>
-<p class="lead">假设同事已经装好了环境。你用 <code>vllm serve</code> 启动服务，给 DeepSeek-V4.1-Flash 发了一句“天空是什么颜色？”。代码里到处写着 vLLM，可最后执行计算的是昇腾卡。两个仓库在哪里碰面？</p>
-<p><b>第一次碰面发生在启动时。</b>安装 vLLM-Ascend 时，Python 记下几条可以被其他程序查找的入口。vLLM 读取这些入口，选出平台，再通过平台提供的方法配置执行环境。等请求进来，vLLM 已经知道要把本轮工作交给哪个对象。</p>
-<div class="ribbon"><div><b>01–03　找到实现</b>安装包登记什么？<small>分别查平台和模型。</small></div><div><b>04–05　运行一轮</b>谁创建 Worker？<small>跟着调度结果走到模型，再返回。</small></div><div><b>06–07　验证调用</b>哪段代码上了卡？<small>看实际分支，定位接入问题。</small></div></div>
-<p>先记两个词。<b>插件</b>是一份能由主程序发现并调用的扩展。<b>入口点</b>是一条登记信息，说明“按什么名字能找到哪个函数”。在本例中，主程序是 vLLM，插件是 vLLM-Ascend。</p>
+<h2>为什么换成昇腾卡，还能用同一个推理框架？</h2>
+<p class="principle">两位用户同时提问。无论用什么卡，服务都要决定谁先算、这次算几个位置、结果交还给谁。换成另一种设备，怎样申请设备内存、怎样执行矩阵乘法却可能全变。把这两类工作分开，就能让不同设备共用一套请求管理流程。</p>
+<div class="ribbon"><div><b>vLLM 安排工作</b>管理请求和缓存，组织模型执行。<small>例如本轮给小林安排一个新位置。</small></div><div><b>接口约定交接内容</b>说明这轮要处理哪些输入、交回什么结果。<small>两边要能读懂同一份安排。</small></div><div><b>vLLM-Ascend 对接设备</b>提供昇腾平台和相应的执行实现。<small>例如准备设备上的输入，调用昇腾算子。</small></div></div>
+<h3>框架怎么找到这份扩展？</h3>
+<p>能被主程序发现并调用的扩展叫<b>插件</b>，这里就是 vLLM-Ascend。安装时留下一条“按什么名字能找到哪个函数”的登记信息，叫<b>入口点</b>。启动时，vLLM 查询登记、选择平台并配置执行环境。这样，接到请求时才知道把工作交给谁。</p>
+<p>现在回到命令 <code>vllm serve</code>。它只写了 vLLM 的名字。看动画时，找出昇腾插件什么时候被发现、什么时候才真正被选中。</p>
 <!--FILM:bridge-->
 <h3>第一份证据藏在安装包里</h3>
 <p>打开昇腾仓库的 <code>setup.py</code>，搜索 <code>entry_points</code>。这是打包时写入的信息。服务启动后，vLLM 从安装环境查询这些信息，无需重新执行这个文件。</p>
@@ -36,7 +37,8 @@ for group in ("vllm.platform_plugins", "vllm.general_plugins"):
 
 <!--LESSON platform 选平台-->
 <h2>找到了 ascend，离选中 NPU 还有几步？</h2>
-<p class="lead">假设你在日志里看到了 <code>Available plugins</code>。这个列表只能说明 vLLM 查到了名字。接下来还要筛选入口、导入函数、调用函数，才能决定本进程用哪个平台。</p>
+<p class="principle"><b>安装好扩展只说明有这个选项。</b>同一套软件可以装在不同机器上。真正执行前，框架还要确认当前进程能使用哪种设备，再选择对应的平台。否则后续连该用哪套设备接口都没定下来。</p>
+<p>假设你在日志里看到了 <code>Available plugins</code>。这个列表只能说明 vLLM 查到了名字。接下来还要筛选入口、导入函数、调用函数，才能决定本进程用哪个平台。</p>
 <!--FILM:activate-->
 <h3>入口函数返回的究竟是什么？</h3>
 <!--LOCAL:ascpath-->
@@ -56,7 +58,7 @@ for group in ("vllm.platform_plugins", "vllm.general_plugins"):
 
 <!--LESSON registry 找模型类-->
 <h2>平台选对了，为什么模型还可能用上游的类？</h2>
-<p class="lead">平台回答“在哪种设备上执行”。模型注册表回答“这个架构名要构造哪个类”。两件事各有入口，恰好可以用同一个 DeepSeek-V4.1 架构名来验证。</p>
+<p class="principle">平台回答“在哪种设备上执行”。模型注册表回答“这个架构名要构造哪个类”。两件事各有入口，恰好可以用同一个 DeepSeek-V4.1 架构名来验证。</p>
 <!--FILM:modelkey-->
 <h3>从配置里的一个名字查起</h3>
 <pre>{"architectures":["DeepseekV41ForCausalLM"]}</pre>
@@ -83,7 +85,8 @@ for group in ("vllm.platform_plugins", "vllm.general_plugins"):
 
 <!--LESSON workers 建 Worker-->
 <h2>谁把 auto 改成了 NPUWorker？</h2>
-<p class="lead">你已经知道当前平台和要用的模型类。接下来要创建一个能在设备上干活的对象。<b>Worker</b> 负责设备和执行环境，<b>ModelRunner</b> 负责把本轮计划整理成模型输入，并组织前向计算。</p>
+<p class="principle"><b>为什么要把管设备和准备输入分开？</b>设备通常只需初始化一次，每轮要计算的请求和位置却一直在变。把长期使用的设备环境准备好，每轮再按计划整理输入，便能反复使用已经加载的模型。</p>
+<p>你已经知道当前平台和要用的模型类。接下来要创建一个能在设备上干活的对象。<b>Worker</b> 负责设备和执行环境，<b>ModelRunner</b> 负责把本轮计划整理成模型输入，并组织前向计算。</p>
 <!--FILM:prepareworker-->
 <h3>沿着一个字段读两个仓库</h3>
 <details><summary>从服务启动追到配置创建</summary>
@@ -109,7 +112,8 @@ for group in ("vllm.platform_plugins", "vllm.general_plugins"):
 
 <!--LESSON roundtrip 跑一轮-->
 <h2>小林刚生成一个词，下一轮怎么算？</h2>
-<p class="lead">启动流程走完，模型和权重已经准备好了。假设小林刚得到编号 42 的词元，服务要继续回答。现在沿着 <code>scheduler_output</code> 这个变量，看看一轮工作怎样穿过两个仓库。</p>
+<p class="principle"><b>推理服务靠一轮轮反馈继续生成。</b>调度器决定本轮算哪些位置，执行端交回新结果，调度器据此更新进度。少了最后一步，下一轮可能重复刚才的位置，也不知道答案是否已经结束。</p>
+<p>启动流程走完，模型和权重已经准备好了。假设小林刚得到编号 42 的词元，服务要继续回答。现在沿着 <code>scheduler_output</code> 这个变量，看看一轮工作怎样穿过两个仓库。</p>
 <!--FILM:requesttrip-->
 <p><b>调度结果是一份工作安排。</b>本轮给小林一个位置，运行器结合请求中已有的状态准备编号、位置和缓存映射。一次只安排一个新位置，也可能需要读很多旧位置。</p>
 <h3>① vLLM 安排本轮工作</h3>
@@ -131,7 +135,8 @@ for group in ("vllm.platform_plugins", "vllm.general_plugins"):
 
 <!--LESSON dispatch 到算子-->
 <h2>模型写的是 SiluAndMul，哪一步变成了 NPU 调用？</h2>
-<p class="lead">顺着模型里的 <code>self.act_fn(gate_up)</code> 往下找。假设 V4.1 的共享专家单独构造了 <code>DeepseekV41MLP</code>，这条分支没有配置限幅，普通自定义算子已启用。为了看清每次调用，先看即时执行。</p>
+<p class="principle"><b>同一道数学题，可以交给不同设备上的程序计算。</b>例如先把左边一组数做变换，再和右边逐项相乘。模型规定计算规则，设备实现负责怎样高效地算。要复用同一份模型，就需要在调用时选中适合当前设备的实现。</p>
+<p>顺着模型里的 <code>self.act_fn(gate_up)</code> 往下找。假设 V4.1 的共享专家单独构造了 <code>DeepseekV41MLP</code>，这条分支没有配置限幅，普通自定义算子已启用。为了看清每次调用，先看即时执行。</p>
 <p>这里的激活层把两组数配对。一组决定通过多少，另一组提供内容。要是输入末维有 4 列，前两列和后两列配对，结果就剩 2 列。我们要查的是哪段代码实现了这个计算。</p>
 <!--FILM:oproute-->
 <p>跟着最后一帧算一遍。把 <code>[0, 1, 4, 2]</code> 从中间分开，左半边做 SiLU 激活，右半边提供要相乘的数。SiLU 的计算式是 <code>x / (1 + exp(−x))</code>。第一对得到 0 × 4 = 0，第二对得到约 0.731 × 2 = 1.462。这样就能用四个输入检查两边实现有没有按同样的顺序配对。</p>
@@ -165,7 +170,8 @@ for group in ("vllm.platform_plugins", "vllm.general_plugins"):
 
 <!--LESSON diagnose 查问题-->
 <h2>接入有没有成功，怎样一步步证明？</h2>
-<p class="lead">回到最初的问题。两台机器用同样的模型，日志里都出现了 ascend，其中一台却没有进入昇腾包装类。先找两边第一个不同的值。</p>
+<p class="principle"><b>接入要经过好几次独立的选择。</b>发现了插件、选中了设备、找到了模型实现、实际调用了设备算子，每一步只能证明一件事。按顺序找第一个不同的选择，比先盯住最终报错更容易定位原因。</p>
+<p>回到最初的问题。两台机器用同样的模型，日志里都出现了 ascend，其中一台却没有进入昇腾包装类。先找两边第一个不同的值。</p>
 <!--FILM:troubleshoot-->
 <h3>把断点放在能验证判断的位置</h3>
 <p>下表是本文分支的预期值。左边找写入位置，右边找首次使用位置。调试时区分服务进程、引擎进程和工作进程，记录所在进程号与实际执行路径。</p>

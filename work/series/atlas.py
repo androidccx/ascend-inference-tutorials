@@ -1,13 +1,13 @@
 """从实际讲义生成离线总览。每一讲的入口和问题都取自正文。"""
 from html import escape, unescape
 import re
-from .pathways import first_reads
+from .pathways import first_reads, retelling
 
 # 讲义页的顶部导航字数很短，总览多给一点上下文，让读者能跨系列选课。
 # 每项用 | 分隔仅用于检索的别名。用锚点做键，调整讲课顺序不会让链接串行。
 topics = {
     'reader': {
-        'files':'模型目录和权重分片|safetensors tokenizer',
+        'files':'语言模型怎样处理文字|模型目录 权重分片 safetensors tokenizer',
         'config':'读懂 config.json|模型结构 配置 层数',
         'entry':'从架构名找模型类|architectures DeepseekV41ForCausalLM',
         'token':'从 token 到词表分数|embedding logits',
@@ -21,7 +21,7 @@ topics = {
         'practice':'独立分析一份配置|新模型 实战',
     },
     'bridge': {
-        'discovery':'发现昇腾插件|plugin entry_points',
+        'discovery':'为什么需要昇腾插件|发现 plugin entry_points',
         'platform':'选中 NPU 平台|AscendPlatform',
         'registry':'注册与选择模型类|ModelRegistry 架构名',
         'workers':'创建 NPUWorker|worker_class',
@@ -32,14 +32,14 @@ topics = {
     'schedule': {'budget':'分配 token 预算|调度 prefill decode','join':'为什么请求会等|显存 KV block','runner':'交给 ModelRunner|执行器'},
     'sample': {'scores':'从 logits 到概率|softmax','temp':'温度与候选筛选|temperature top_k top_p','draw':'随机抽样与复现|采样源码'},
     'metrics': {'clock':'测量首字延迟 TTFT|首包 时间线','average':'计算输出间隔 TPOT|ITL','trial':'设计性能对照实验|缓存 压测'},
-    'forward': {'owner':'谁实现了 forward|模型厂家 DeepseekV41ForCausalLM forword','nest':'Attention 和 MoE 的顺序|调用栈','route':'路由与跨卡传输|dispatch EP','output':'从专家输出到下一个词|采样 logits'},
+    'forward': {'owner':'前向计算做了什么|谁实现了 forward 模型厂家 DeepseekV41ForCausalLM forword','nest':'Attention 和 MoE 的顺序|调用栈','route':'路由与跨卡传输|dispatch EP','output':'从专家输出到下一个词|采样 logits'},
     'kv': {'read':'找出要保留的状态|注意力 前文','layer':'跨层复用 KV|L26 L20 共享','block':'选择 block_size|块长 窗口 跨块','groups':'定义缓存组 group|分组 page_size_bytes','pages':'计算页数与池容量|page num_blocks 显存','code':'追踪缓存读写源码|V4.1 slot_mapping 块表','adapt':'新模型适配步骤|接入 vLLM-Ascend','lab':'八层模型练习|实战'},
-    'moe': {'moe':'路由怎样选专家|topk','weights':'合并六份贡献|权重 加权','router':'读 gate 和 experts 源码|路由器'},
-    'dspark': {'dspark':'草稿模型预测|draft speculative decoding','acceptance':'目标模型验证|接受率','draftcode':'追踪草稿模型源码','budget':'估算额外显存和收益'},
+    'moe': {'moe':'MoE 是什么，为什么要选专家|路由 topk','weights':'合并六份贡献|权重 加权','router':'验证每行选几位专家|路由器 gate experts'},
+    'dspark': {'dspark':'DSpark 怎样一次验证多个词|草稿模型 推测解码 投机解码 draft speculative decoding','acceptance':'目标模型验证|接受率','draftcode':'草稿怎样利用前文|草稿模型源码','budget':'估算额外显存和收益'},
     'tp': {'split':'矩阵按行或按列切分|行并行 列并行','combine':'拼接还是相加|集合通信 AllGather AllReduce','compare':'验证只加一次|偏置'},
     'ep': {'ep':'从专家编号找卡|rank','dispatch':'Dispatch 与 Combine 往返|分发 合并 AllToAll','rank':'计算本卡专家范围|rank'},
     'dp': {
-        'wave':'DP0 如何唤醒 DP1|同步 请求 感知',
+        'wave':'DP 怎样分请求，何时需要同步|DP0 如何唤醒 DP1 同步 请求 感知',
         'meta':'交换各卡的行数|集合通信 AllReduce 元数据 DP0 DP1',
         'join':'一行特征怎样跨卡|DP1 EP E383',
         'receipt':'专家实际收到哪些行|E383 DP1 Dispatch',
@@ -49,7 +49,7 @@ topics = {
         'keys':'Dispatch 保留哪些信息|分发 来源 DP0 DP1 token',
         'slots':'Combine 怎样回到原位|合并 归位 回传 DP0 DP1 token',
     },
-    'eplb': {'eplb':'发现负载不均|热点','move':'调整专家布局|重排','copies':'复制热门专家|冗余','sampling':'追踪采样与重排源码'},
+    'eplb': {'eplb':'发现负载不均|热点','move':'调整专家布局|重排','copies':'复制热门专家|冗余','sampling':'流量变化与专家重排|源码 采样'},
     'pp': {'pp':'按层拆模型|rank','schedule':'看懂流水线时间表|气泡','boundary':'从 make_layers 找边界','check':'检查跨层依赖'},
     'npu': {'inside':'数据在卡上怎样流动|HBM Cube Vector 搬运','gemm':'GEMM 矩阵乘法|matmul','gmm':'GMM 分组矩阵乘法|GRMM grouped matmul','npucheck':'定位计算和搬运瓶颈|带宽'},
     'op': {'oneline':'认识 RMSNorm|归一化','numbers':'手算一行归一化','optrace':'从模型追到昇腾实现|源码','opcheck':'核实新模型能否复用'},
@@ -147,6 +147,7 @@ def render_atlas(routes, catalog, chapters, quizzes, path, film, film_count):
 <span>{title}<small>{summary}</small></span><small>{len(keys)} 系列 · {n} 讲</small><em>进入目录 →</em></a>''')
         index.append([url,'学习方向 '+str(i).zfill(2),short,title,'',summary])
         picks, goal, review = first_reads[anchor]
+        prompt, explanation = retelling[anchor]
         assert all(k in keys for k, a in picks)
         shortcuts = ''.join(first_link(k, a, path) for k, a in picks)
         supplements = ''.join(first_link(k, a, path) for k, a in review)
@@ -200,15 +201,17 @@ def render_atlas(routes, catalog, chapters, quizzes, path, film, film_count):
 <a href="#top" aria-label="回到页首">↑</a></div></div>
 <main class="frame"><div id="directory"><div class="rail" role="navigation" aria-label="切换方向">{rail}</div>
 <div id="books"><section class="direction" id="lessons">
-<div class="chapterhead"><h2>学习目录</h2><small>点系列名或讲目开始学习</small></div>
+<div class="chapterhead"><h2>学习目录</h2><small>先看原理和例子，再展开源码</small></div>
 <p>{intro}</p>
 <div class="first-read" id="first-read">
 <div class="picks"><b>初读这 {len(picks)} 讲</b>{shortcuts}</div>
 <p><b>学完能做什么</b>　{goal}</p>
+<p><b>换个例子讲一遍</b>　{escape(prompt)}</p>
+<details class="retell"><summary>说完再展开，核对思路</summary><p>{escape(explanation)}</p></details>
 {more}</div>
 <div id="lesson-books">{''.join(books)}</div></section>
 <section id="exercises" class="extra-pane"><div class="chapterhead"><h2>练习题</h2><small>{count} 题</small></div>
-<p>学完一个系列就可以来做题。提交后会显示解析，每题都能回到对应讲义。</p>
+<p>先试着用自己的话解释原因，再做题。提交后会显示解析，每题都能回到对应讲义。</p>
 {''.join(papers)}{extra_lab}</section>
 <div class="dir-end"><a href="#lessons">↑ 回到学习目录</a>{forward}</div>
 </div></div></main>''')
@@ -258,7 +261,7 @@ def render_atlas(routes, catalog, chapters, quizzes, path, film, film_count):
 <section id="tour" class="extra-pane"><div class="chapterhead"><h2>跟一次推理</h2></div>
 {film}
 <div class="trace"><b>跟着一行数据跨卡</b>
-<a href="directory-model.html#toc-forward">展开 forward</a> → <a href="directory-model.html#toc-moe">挑专家</a> → <a href="directory-parallel.html#toc-ep">找目的卡</a> → <a href="directory-parallel.html#toc-dp">追踪专家任务的分发与合并</a></div>
+<a href="directory-model.html#toc-forward">认识前向计算</a> → <a href="directory-model.html#toc-moe">挑专家</a> → <a href="directory-parallel.html#toc-ep">找目的卡</a> → <a href="directory-parallel.html#toc-dp">追踪专家任务的分发与合并</a></div>
 </section>
 <section id="future" class="extra-pane"><div class="chapterhead"><h2>待补专题</h2><small>{pending} 项</small></div>
 <p>这些专题尚未独立成课，按建议学习优先级排列。每个“先读”链接都指向现有讲义。</p>{''.join(future)}</section>

@@ -2,6 +2,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
+from series.pathways import first_reads, routes
 from playwright.sync_api import sync_playwright
 
 with TemporaryDirectory(prefix="推理 学习包 ",dir="work") as folder, sync_playwright() as pl:
@@ -25,13 +26,21 @@ with TemporaryDirectory(prefix="推理 学习包 ",dir="work") as folder, sync_p
         name = page.inner_text(".dir-head h1")
         # 模拟初学者沿推荐路线逐讲阅读，最后回到本方向查看学习目标。
         picks = page.locator(".picks a").evaluate_all("links=>links.map(a=>a.href)")
-        assert 3 <= len(picks) <= 6
+        # 按每个方向实际的推荐顺序核对，漏掉任何一讲都会报错。
+        expected = first_reads[routes[i][0]][0]
+        assert [p.split("#")[-1] for p in picks] == [chapter for _, chapter in expected]
         page.locator(".picks a").first.click()
         for selected in picks:
             page.wait_for_url(selected)
             page.locator("article:target .guide-next a").click()
         page.wait_for_url(url+"#first-read")
         assert page.locator("#first-read:target").is_visible()
+        # 从最后一讲回目录，确保口头复盘可以先思考再揭晓。
+        answer = page.locator("#first-read .retell p")
+        assert answer.is_hidden()
+        page.locator("#first-read .retell summary").click()
+        assert answer.is_visible() and len(answer.inner_text())>40
+        assert page.evaluate("document.documentElement.scrollWidth===innerWidth")
         books = page.locator(".volume").evaluate_all("links=>links.map(a=>[a.dataset.key,a.href])")
         for j,(key,lesson) in enumerate(books):
             page.locator("#toc-"+key+" .readbook").click()

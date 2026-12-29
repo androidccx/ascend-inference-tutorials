@@ -15,6 +15,13 @@ with sync_playwright() as pl:
  for page,key in zip(pages,keys):
     t.goto(page)
     print(key,t.title(),t.locator('article').count()-1,errors,flush=True)
+    # 每讲标题之后先解释原理。只读正文的初学者不必逐个收起代码。
+    assert t.evaluate("[...document.querySelectorAll('article:not(#review)')].every(a=>a.querySelector('h2').nextElementSibling.matches('p.principle'))"),key
+    assert t.locator('.excerpt').count()>0
+    for visible in (False, True, False):
+        if visible or t.locator('#sourceSwitch').get_attribute('aria-expanded')=='true':
+            t.click('#sourceSwitch')
+        assert t.locator('.excerpt:visible').count()==(t.locator('.excerpt').count() if visible else 0),key
     assert t.locator('form#quiz,.practice').count()==0,errors
     assert t.locator('nav a').first.get_attribute('href').endswith('.html#toc-'+key)
     assert t.locator('#begin').get_attribute('href').endswith('.html#quiz-'+key)
@@ -267,9 +274,18 @@ with sync_playwright() as pl:
         t.select_option('#batches','6')
         assert t.locator('.schedule span[class]').count()==24
     if key=='moe':
+        # 同一个字换了前文，入选专家和加权结果都应跟着变。
+        for i,total,selected in [(1,'4.4','乙丙'),(0,'3.2','甲乙')]:
+            t.click(f'#contextPick button[value="{i}"]')
+            assert t.inner_text('#miniMixture .formula b')==total
+            assert ''.join(s[3] for s in t.locator('#miniMixture .worked b').all_text_contents())==selected
         t.click('#experts button[value="3"]')
         assert t.inner_text('.terms .picked')=='0.48'
     if key=='dspark':
+        for i,n,label in [(1,5,'目标模型验证 1 轮'),(0,3,'目标模型生成 3 轮')]:
+            t.click(f'#compareDecode button[value="{i}"]')
+            assert t.locator('#prefixView tbody tr').count()==n
+            assert label in t.inner_text('#prefixView')
         t.click('#guess button[value="5"]')
         assert '6 个新 token' in t.inner_text('#verdict')
     # 切换边界条件，核对公式和结果，避免页面只显示初始值。
@@ -305,7 +321,7 @@ with sync_playwright() as pl:
     quiz=t.locator('#quiz-'+key)
     quiz.locator('form').wait_for(state='visible')
     quiz.locator('[type=submit]').click()
-    answers={'forward':[1,0,2,1,2],'dp':[0,2,1,2,0,1,0,2,1,2,0,1],'bridge':[1,0,2,1,0,2,1,2,0],'reader':[1,2,0,1,2,0,1,2,0,1,2,0],'schedule':[1,2,0],'sample':[2,0,1],'metrics':[1,0,2],'tp':[1,2,0],'arch':[1,0,2,1],'pd':[1,0,2],'apc':[0,2,1],'pooling':[1,0,2,1],'embed':[0,1,2],'kv':[1,0,2,1,2,1,0,2,1],'eplb':[0,1,2,0],'ep':[2,0,1],'pp':[1,2,0],'moe':[1,2,0],'dspark':[2,1,0,2],'graph':[2,1,2,0],'op':[1,1,0,2],'fusion':[0,2,1,0],'npu':[1,0,1,2]}[key]
+    answers={'forward':[1,0,2,1,2],'dp':[0,2,1,2,0,1,0,2,1,2,0,1],'bridge':[1,0,2,1,0,2,1,2,0],'reader':[1,1,2,2,0,0,1,2,0,1,2,0],'schedule':[1,2,0],'sample':[2,0,1],'metrics':[1,0,2],'tp':[1,2,0],'arch':[1,0,2,1],'pd':[1,0,2],'apc':[0,2,1],'pooling':[1,0,2,1],'embed':[0,1,2],'kv':[1,0,2,1,2,1,0,2,1],'eplb':[0,1,2,0],'ep':[2,0,1],'pp':[1,2,0],'moe':[1,2,0],'dspark':[2,1,0,2],'graph':[2,1,2,0],'op':[1,1,0,2],'fusion':[0,2,1,0],'npu':[1,0,1,2]}[key]
     for i,n in enumerate(answers):
         quiz.locator(f'input[name=q{i}][value="{n}"]').check()
     quiz.locator('[type=submit]').click()

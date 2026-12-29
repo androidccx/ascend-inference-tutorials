@@ -18,6 +18,9 @@
 .first-read div{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 15px}
 .first-read a{color:var(--pine);text-decoration:underline;text-underline-offset:4px;text-decoration-color:#a6b5a5;overflow-wrap:anywhere}
 .first-read a:hover{color:var(--red);text-decoration-color:currentColor}
+.first-read .retell{margin-top:7px}
+.first-read .retell summary{cursor:pointer;color:var(--pine);font-weight:600}
+.first-read .retell[open] p{padding:10px 14px;background:#fff9ed;border-radius:6px}
 .first-read .picks{counter-reset:pick}
 .picks a:before{counter-increment:pick;content:counter(pick,decimal-leading-zero);display:inline-block;margin-right:6px;font:italic 15px Georgia;color:#965334}
 .first-read .deeper{border-top:1px solid #ddd0b8;margin-top:10px;padding-top:9px}

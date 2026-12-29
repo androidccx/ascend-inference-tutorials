@@ -34,6 +34,28 @@ def page(title,heading,sub,desc,entries,body,script,nav,direction,back,num_lesso
 {land}
 {script}
 </script></body></html>"""
+def fold_sources(body):
+    """已有的讲解折叠框保留原题目，连续引用的源码放在同一个开关下。"""
+    depth=0
+    def fold(match):
+        nonlocal depth
+        part=match[0]
+        if part.startswith('<details'):
+            depth+=1
+        elif part=='</details>':
+            depth-=1
+        elif not depth:
+            # 文件名让读者在展开前知道将要看到哪部分实现。JSON 配置保留在正文中。
+            names=re.findall(r'</pre><a [^>]+>([^<·]+)',part)
+            names=dict.fromkeys(name.strip().split('/')[-1] for name in names)
+            label='对照源码 · '+'、'.join(names) if names else '展开代码示例与中文注释'
+            return f'<details class="source-read"><summary>{label}</summary>{part}</details>\n'
+        return part
+    pattern=r'<details\b[^>]*>|</details>|(?:<div class="excerpt"[^>]*>.*?</div>\s*)+|<pre>(?:<code>)?(?:#|//).*?</pre>'
+    result=re.sub(pattern,fold,body,flags=re.S)
+    assert depth==0
+    return result
+
 def lessons(k):
     raw=re.sub(r'<!--LOCAL:(\w+)-->',local_excerpt,src(k+'.html'))
     raw=re.sub(r'@page\((\w+)\)',lambda m:path(m[1]),raw)
@@ -87,6 +109,7 @@ for i,k in enumerate(order):
     if name=='系列':
         name=f'系列 {i+1:02}'
     body,items=lessons(k)
+    body=fold_sources(body)
     group, family = next((anchor, members) for anchor,_,_,_,members in routes if k in members)
     body=guide_lessons(body,k,group,path)
     first=items[0][0]
@@ -152,7 +175,7 @@ for i,k in enumerate(order):
     if k=='kv':
         script+='\n'+src('lab.js')
         script+="\nif(['#moe','#ep','#eplb','#pp','#dspark'].includes(location.hash))location.replace('deepseek-v41-'+location.hash.slice(1)+'.html')"
-    entries=f'<div class="entries"><a class="action" href="#{first}">从第一讲开始　↓</a><a class="quiet" href="#{target}">{reel_label}</a><a class="quiet" href="#{lab}">{verb}</a><a class="quiet" href="{practice}">练习题 · {num} 题 ↗</a></div>'
+    entries=f'<div class="entries"><a class="action" href="#{first}">从第一讲开始　↓</a><a class="quiet" href="#{target}">{reel_label}</a><a class="quiet" href="#{lab}">{verb}</a><button type="button" class="quiet" id="sourceSwitch">展开本系列源码</button><a class="quiet" href="{practice}">练习题 · {num} 题 ↗</a></div>'
     write(path(k),page(name+' · '+cn,name+' · '+cn,subtitle,problem,entries,'<main>'+body+'</main>',script,nav,direction,f'{directory}#toc-{k}',len(items)))
 
 # 首页和七个子目录同级存放，子目录只带本方向的题目。
