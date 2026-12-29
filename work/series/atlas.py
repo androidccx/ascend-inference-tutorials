@@ -1,6 +1,7 @@
 """从实际讲义生成离线总览。每一讲的入口和问题都取自正文。"""
 from html import escape, unescape
 import re
+from .foundations import foundation_section, home_index
 from .pathways import first_reads, retelling
 from .connections import steps, case_url, directions, case_link, challenge
 
@@ -59,7 +60,7 @@ topics = {
     'arch': {'surface':'读懂接口返回值|API','stack':'对照推理服务各层|vLLM-Ascend','events':'区分索引和缓存数据|KV 事件','execute':'从请求追到 NPU','layouts':'比较 KV 布局|缓存','verify':'设计架构对照实验'},
     'pd': {'split':'两台机器交接什么|prefill decode P/D 分离','ids':'映射两端的块编号|KV 传输','time':'比较排队与传输耗时'},
     'apc': {'chain':'前缀为什么要完全相同|APC','limit':'整块命中的边界|block_size','check':'验证缓存复用'},
-    'pooling': {'share':'跨机复用前文|KV Connector','keys':'核对共享条件|分片','count':'计算新增命中量|调度器','io':'从查找到读回|Mooncake Connector','profit':'估算传输收益|V4.1','beyond':'除了 KV 还能存什么|Attention 论文 推理池化','states':'复用计算结果|论文 Mamba 递归状态 快照','weights':'共享模型参数|论文 Engram 条件记忆 HIXL 查表'},
+    'pooling': {'share':'跨机复用前文|KV Connector','keys':'核对共享条件|分片','count':'计算新增命中量|调度器','io':'从查找到读回|Mooncake Connector','profit':'估算传输收益|V4.1','beyond':'除了 KV 还能存什么|Attention 论文 推理池化','states':'复用计算结果|论文 Mamba 递归状态 快照','weights':'共享模型参数与 Engram|论文 Engram 条件记忆 HIXL 查表'},
     'embed': {'vectors':'从多行到句向量|检索','method':'首行、末行与均值|CLS LAST MEAN','output':'从哪里返回向量|pooler'},
 }
 
@@ -128,10 +129,11 @@ def guide_lessons(body, key, group, path):
     return body
 
 
-def render_atlas(routes, catalog, chapters, quizzes, path, film, film_count):
+def render_atlas(routes, catalog, chapters, quizzes, path, film, film_count, player):
     """首页只展示方向。子目录提供分讲入口和本方向所有练习。"""
     import json
     pins, overview, future, index, directories, redirects = [], [], [], [], {}, {}
+    theory_index = []
     total = sum(len(items) for items, body in chapters.values())
     pending = sum(len(items) for _, items in planned)
     number = 0
@@ -204,6 +206,7 @@ def render_atlas(routes, catalog, chapters, quizzes, path, film, film_count):
 <div id="books"><section class="direction" id="lessons">
 <div class="chapterhead"><h2>学习目录</h2><small>先看原理和例子，再展开源码</small></div>
 <p>{intro}</p>
+{foundation_section(anchor,short,path,case_url,steps,player,theory_index)}
 <div class="first-read" id="first-read">
 <div class="picks"><b>初读这 {len(picks)} 讲</b>{shortcuts}</div>
 <p><b>学完能做什么</b>　{goal}</p>
@@ -225,6 +228,7 @@ def render_atlas(routes, catalog, chapters, quizzes, path, film, film_count):
             cards.append(f'<div><strong>{title}</strong><a href="{path(k)}#{a}">先读「{caption}」</a></div>')
         future.append(f'<div class="plans"><h3><i>P{rank}</i>{label}</h3><div>{"".join(cards)}</div></div>')
 
+    index.extend(theory_index)
     for step, (label, question, keywords) in steps.items():
         index.append([f'{case_url}#{step}','综合案例 · DeepSeek-V4.1-Flash', label, question, keywords, '合同案例 V4.1 准确度与性能'])
     # 搜索只携带小型文本索引。答题数据仅写进所属方向的子目录。
@@ -233,7 +237,7 @@ def render_atlas(routes, catalog, chapters, quizzes, path, film, film_count):
 <a class="jump-main" href="#shelf">跳到学习方向</a>
 <div class="mast"><div class="frame">
 <a class="logotype" href="#top"><i>卷</i>推理手札<span>vLLM-Ascend</span></a>
-<div class="mastlinks"><a href="#shelf">方向目录</a><a href="#film">推理动画</a><a href="#future">待补专题</a>
+<div class="mastlinks"><a href="#shelf">方向目录</a><a href="#film">推理动画</a><a href="#future">专题延伸</a>
 <a id="edition" href="https://androidccx.github.io/ascend-inference-tutorials/" title="联网查看最新课程">在线版 ↗</a></div>
 </div></div>
 <div class="panorama">
@@ -262,6 +266,7 @@ def render_atlas(routes, catalog, chapters, quizzes, path, film, film_count):
 <div id="directory" class="portal">
 <div class="chapterhead"><h2>初学者学习顺序</h2><small>从一次请求到系统架构</small></div>
 {''.join(overview)}
+{home_index(routes)}
 <section class="case-access" id="case-study">
 <b>学完基础，串起来用　·　DeepSeek-V4.1-Flash</b>
 <h2><a href="{case_url}">一份合同，七步看懂推理 →</a></h2>
@@ -272,8 +277,8 @@ def render_atlas(routes, catalog, chapters, quizzes, path, film, film_count):
 <div class="trace"><b>跟着一行数据跨卡</b>
 <a href="directory-model.html#toc-forward">认识前向计算</a> → <a href="directory-model.html#toc-moe">挑专家</a> → <a href="directory-parallel.html#toc-ep">找目的卡</a> → <a href="directory-parallel.html#toc-dp">追踪专家任务的分发与合并</a></div>
 </section>
-<section id="future" class="extra-pane"><div class="chapterhead"><h2>待补专题</h2><small>{pending} 项</small></div>
-<p>这些专题尚未独立成课，按建议学习优先级排列。每个“先读”链接都指向现有讲义。</p>{''.join(future)}</section>
+<section id="future" class="extra-pane"><div class="chapterhead"><h2>专题延伸</h2><small>{pending} 项</small></div>
+<p>按建议的阅读顺序整理。点击每项下方的链接，进入相关讲义。</p>{''.join(future)}</section>
 </div></main>
 <footer class="frame"><span id="edition-note">你正在阅读本地版。更新课程时，请联网打开在线版，重新下载并完整解压。</span><br>
 讲义、动画、检索和练习均可离线使用。查看上游源码和论文需联网。　<a href="#top">回到江图 ↑</a></footer>

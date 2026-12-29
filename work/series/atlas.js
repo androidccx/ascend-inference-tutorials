@@ -32,7 +32,7 @@
   }
   for (const row of rows) add(...row)
   for (const link of document.querySelectorAll('.plans a')) {
-    add(link.getAttribute('href'),'待补专题 · 相关阅读',link.previousElementSibling.textContent,link.textContent,'待补专题')
+    add(link.getAttribute('href'),'专题延伸 · 相关阅读',link.previousElementSibling.textContent,link.textContent,'专题延伸')
   }
 
   // 结果中的问题和链接来自已生成的讲义。只写文本，不把用户输入当成 HTML。

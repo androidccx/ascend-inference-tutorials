@@ -98,3 +98,27 @@
   addEventListener('resize',markTab)
   markTab()
 })()
+
+// 根据链接展开一项。让检索、课程链接和浏览器后退都能打开同一段动画。
+;(() => {
+  const menu = document.querySelector('.base-menu')
+  const choices = [...menu.querySelectorAll('a')]
+  function openTopic() {
+    const selected = choices.find(link => link.hash === location.hash)
+    if (!selected && !['#basics',''].includes(location.hash)) return
+    for (const link of choices) {
+      const active = link === selected
+      link.setAttribute('aria-expanded', String(active))
+      document.getElementById(link.hash.slice(1)).hidden = !active
+    }
+    if (selected) {
+      const target = document.getElementById(selected.hash.slice(1))
+      target.querySelector('h3').focus({preventScroll:true})
+      target.scrollIntoView({block:'start',behavior:'instant'})
+    } else if (location.hash === '#basics') {
+      document.getElementById('basics').scrollIntoView({block:'start',behavior:'instant'})
+    }
+  }
+  addEventListener('hashchange',openTopic)
+  openTopic()
+})()

@@ -11,9 +11,13 @@
 
 ## 第一次学，从哪里开始
 
-从首页进入 **01 请求入门**，点击「测量首字延迟 TTFT」。试着给四次输出标上到达时间。如果它们分别在发送后的第 80、100、120 和 140 毫秒到达，每次只收到一个 token，开头等了 80 毫秒，后面三个间隔平均是 20 毫秒。接下来再去查谁在排队、谁在计算、谁选出了下一个词。
+从首页进入 **01 请求入门**，先点「先看基础原理」里的[预填充与解码](https://androidccx.github.io/ascend-inference-tutorials/directory-start.html#base-home)。七个方向共有 50 个原理入口，每项都能播放四步动画。点片段可以单看一步，拖动进度条就能回看。原理目录复用讲义中的 39 段动画，另有 11 段新动画。
 
-每讲先解释原理和用途，再用例子推演。源码默认折叠，读懂例子后可以逐段展开，也可以在页首一次展开本系列的源码。每个方向的目录都标出了初读路线。读完一讲，沿「初读」链接继续。第一遍共 38 讲，每个方向读完后，回目录试着讲解一个新例子，展开核对思路，再选做练习或阅读进阶内容。完整资料共 23 个系列、109 讲、56 段动画和 109 道目录练习。模型内部另有 Qwen3-8B 缓存加练，共 18 题。
+可以顺着一个问题往下学。比如[专家怎样挑出来](https://androidccx.github.io/ascend-inference-tutorials/directory-model.html#base-selectpath)，接着看[两张卡如何交换数据](https://androidccx.github.io/ascend-inference-tutorials/directory-parallel.html#base-alltoall)和[结果如何回到原来的行](https://androidccx.github.io/ascend-inference-tutorials/directory-parallel.html#base-dpslots)。想了解投机解码，可以先看[猜错一格为什么丢掉后续草稿](https://androidccx.github.io/ascend-inference-tutorials/directory-model.html#base-dspark)，再看[随机采样如何校正概率](https://androidccx.github.io/ascend-inference-tutorials/directory-model.html#base-reject)。
+
+读完请求入门的原理，点击「测量首字延迟 TTFT」。试着给四次输出标上到达时间。如果它们分别在发送后的第 80、100、120 和 140 毫秒到达，每次只收到一个 token，开头等了 80 毫秒，后面三个间隔平均是 20 毫秒。接下来再去查谁在排队、谁在计算、谁选出了下一个词。
+
+每讲先解释原理和用途，再用例子推演。源码默认折叠，读懂例子后可以逐段展开，也可以在页首一次展开本系列的源码。每个方向的目录都标出了初读路线。读完一讲，沿「初读」链接继续。第一遍共 38 讲，每个方向读完后，回目录试着讲解一个新例子，展开核对思路，再选做练习或阅读进阶内容。完整资料共 23 个系列、109 讲、67 段动画和 109 道目录练习。模型内部另有 Qwen3-8B 缓存加练，共 18 题。
 
 学完基础，打开 [一份合同，七步看懂推理](https://androidccx.github.io/ascend-inference-tutorials/deepseek-v41-inference.html)。跟着同一个问题读长文、分发专家任务、选择下一字，再亲手改变 [投机解码的送验长度](https://androidccx.github.io/ascend-inference-tutorials/deepseek-v41-inference.html#draftLab)。最后把草稿连续通过数、与目标模型的一致性、合同答对率和生成时间分开核对。合同和时间数字均为教学假设。七个方向的练习区各有一道不计分的案例推演，可以先判断再展开核对。离线时在首页七个方向下方进入，也可以从各系列第一讲末尾的「接着想」进入。
 
@@ -63,6 +67,8 @@ python work/package_series.py
 ```powershell
 # 验证合同案例的 60 种选择组合和跨系列跳转
 python work/verify_journey.py
+# 断网检查各方向的原理菜单、分步动画、手机布局和返回入口
+python work/verify_foundations.py
 # 验证首页、目录、检索和手机布局
 python work/verify_atlas.py
 # 模拟解压后断网阅读，逐讲检查初读路线和返回入口

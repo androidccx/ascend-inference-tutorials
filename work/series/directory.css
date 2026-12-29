@@ -119,3 +119,36 @@
  .atlas-home .launch a{padding-inline:8px;font-size:13px}
  .grade-actions a{margin-left:0}
 }
+
+/* 原理放在初读路线之前，目录保留所有概念，展开后一次看一项。 */
+.base-index,#basics{padding:19px 21px;margin:20px 0 24px;border:1px solid #c0cfc2;background:#f1f5ea;border-radius:8px}
+#basics,.base-panel{scroll-margin-top:calc(var(--bar) + 16px)}
+.atlas .base-index h2,#basics h3{font:700 23px/1.5 var(--serif);margin:0;color:#164c41}
+.atlas .base-index p,#basics>p{font-size:15px;line-height:1.8;margin:10px 0 16px}
+.base-index div,.base-actions,.base-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px}
+.base-index a,.base-panel a,.base-tools a{color:#165c50;text-decoration:underline;text-underline-offset:4px}
+.base-index div,.base-actions,.base-tools{font-size:15px}
+.base-tools{justify-content:space-between}
+.base-tools small,.base-menu small{color:#8a4028;font:italic 16px/1.6 Georgia,serif}
+.base-menu{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(225px,100%),1fr));gap:8px}
+.base-menu a{display:flex;align-items:baseline;gap:10px;color:var(--pine);font-weight:600;font-size:15px;line-height:1.65;padding:10px 13px;background:#fffdf5;border:1px solid #cbd9c9;border-radius:5px}
+.base-menu a:hover,.base-menu a[aria-expanded="true"]{background:#145e54;color:#fffdf3}
+.base-menu a:hover small,.base-menu a[aria-expanded="true"] small{color:#ffd597}
+.base-panel{border-top:1px solid #b6cbb7;margin-top:20px;padding:18px 0 0}
+#basics .base-panel h3{font-size:clamp(23px,3vw,29px);margin:14px 0 10px}
+#basics .base-panel>p{font-size:17px;line-height:1.9;margin:10px 0 16px}
+#basics .base-panel .takeaway{border-left:3px solid #b37a41;padding:0 0 0 15px}
+.takeaway b{color:#8a4028}
+.base-panel .cinema{margin:15px 0 20px;background:#fffdf7}
+.base-panel .narrate{line-height:1.8;color:#143e36}
+.base-panel .base-actions{margin-bottom:18px}
+.base-actions+.base-tools{border-top:1px solid #c5d5c8;padding-top:15px}
+@media(max-width:1160px){.base-panel .cinema{display:block}.base-panel .jumpSteps{grid-template-columns:repeat(2,1fr);margin-top:10px}}
+@media(max-width:620px){
+ .base-index,#basics{padding:14px}
+ .base-panel .cinema{margin-inline:0;padding:12px 0;border:0;border-block:1px solid #b9cbbf;border-radius:0;box-shadow:none;background:transparent}
+ #basics .base-panel>p{font-size:16px}
+ .base-tools{font-size:14px;gap:6px 12px}
+ .base-menu a{padding:8px 11px}
+ .base-panel .narrate{min-height:7em}
+}

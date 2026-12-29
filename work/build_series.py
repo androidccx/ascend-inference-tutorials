@@ -3,7 +3,7 @@ import ast,re,json
 from pathlib import Path
 from series.catalog import catalog,extra
 from series.atlas import render_atlas, guide_lessons
-from series.films import films
+from series.foundations import library as films, with_prerequisites, course_prerequisites
 from series.connections import case_url, steps as case_steps, connect
 from series.pathways import routes,transfer
 from extend41 import excerpt
@@ -75,10 +75,12 @@ def lessons(k):
         body+=f'<article id="{key}"><div class="kicker">第 {len(items):02} 讲　/　{topic}</div>\n{inner}</article>\n'
     return re.sub(r'<!--SNIP:(\w+)-->',excerpt,body),items
 
-def film(key):
+def film(key, basic=False):
     title,hint,labels,notes=films[key]
     assert len(labels)==len(notes)==4
     prefix=key+'-' if key not in catalog and key!='home' else ''
+    if basic:
+        prefix='demo-'+key+'-'
     def part(name):
         return f'id="{prefix}{name}" data-part="{name}"'
     jumps=''.join(f'<button type="button" data-jump="{i}">{label}</button>' for i,label in enumerate(labels))
@@ -93,11 +95,11 @@ def film(key):
 </section>"""
 
 # 每个文件只带本篇的画面和解说，离线打开也能独立播放。
-parts=re.split(r'// @scene (\w+)\s*\n','\n'.join(src(file) for file in ('scenes.js','more_scenes.js','reader_scenes.js','bridge_scenes.js','execution_scenes.js')))
+parts=re.split(r'// @scene (\w+)\s*\n','\n'.join(src(file) for file in ('scenes.js','more_scenes.js','reader_scenes.js','bridge_scenes.js','execution_scenes.js','foundation_scenes.js')))
 draws=dict(zip(parts[1::2],parts[2::2]))
-def script_for(keys):
+def script_for(keys, basic=False):
     notes=json.dumps({key:films[key][3] for key in keys},ensure_ascii=False)
-    helpers = src('reader_anim.js') if set(keys) & {'reader','bridge','forward','dp'} else ''
+    helpers = src('reader_anim.js') if basic or set(keys) & {'reader','bridge','forward','dp'} else ''
     return src('player.js').replace('/*HELPERS*/',helpers).replace('/*NOTES*/{}',notes).replace('/*SCENES*/','\n'.join(draws[key] for key in keys))
 
 chapters={}
@@ -113,6 +115,7 @@ for i,k in enumerate(order):
     body=connect(fold_sources(body),k,path)
     group, family = next((anchor, members) for anchor,_,_,_,members in routes if k in members)
     body=guide_lessons(body,k,group,path)
+    body=re.sub(r'<p class="principle">.*?</p>',lambda m:m[0]+course_prerequisites(k),body,count=1,flags=re.S)
     first=items[0][0]
     chapters[k]=(items,body)
     direction, directory = parents[k]
@@ -180,7 +183,7 @@ for i,k in enumerate(order):
     write(path(k),page(name+' · '+cn,name+' · '+cn,subtitle,problem,entries,'<main>'+body+'</main>',script,nav,direction,f'{directory}#toc-{k}',len(items)))
 
 # 首页和七个子目录同级存放，子目录只带本方向的题目。
-home, directories = render_atlas(routes, catalog, chapters, quizzes, path, film('home'), len(films))
+home, directories = render_atlas(routes, catalog, chapters, quizzes, path, film('home'), len(films), lambda k:film(k, basic=True))
 def front(title, body, script, kind):
     return f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -194,10 +197,12 @@ def front(title, body, script, kind):
 
 write('index.html',front('昇腾推理 · 七大学习方向',home,src('atlas.js')+'\n'+script_for(['home']),'atlas-home'))
 for url,(short,body) in directories.items():
-    write(url,front(short+' · 学习目录与练习题',body,src('directory.js'),'atlas-sub'))
+    keys = re.findall(r'data-film="(\w+)"',body)
+    write(url,front(short+' · 学习目录与练习题',body,src('directory.js')+'\n'+script_for(keys,basic=True),'atlas-sub'))
 
 # 同一份合同贯穿全部方向，放在根目录便于从嵌套讲义返回。
 story = re.sub(r'@page\((\w+)\)', lambda m:path(m[1]), src('journey.html'))
+story = with_prerequisites(story)
 assert re.findall(r'<article id="([^"]+)">', story) == list(case_steps)
 tabs = ''.join(f'<a href="#{key}">{i:02} {row[0]}</a>' for i,(key,row) in enumerate(case_steps.items(),1))
 write(case_url, f"""<!doctype html>
